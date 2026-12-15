@@ -1426,8 +1426,8 @@ function setIcaStatus(msg, isError = false) {
     icaRuntime.statusMsg = String(msg || '');
     icaRuntime.statusIsError = Boolean(isError);
     if (typeof document === 'undefined') return;
-    const box = document.getElementById('nm-ica-status');
-    const txt = document.getElementById('nm-ica-status-text');
+    const box = document.getElementById('wkw-ica-status');
+    const txt = document.getElementById('wkw-ica-status-text');
     if (box && txt) {
         txt.textContent = icaRuntime.statusMsg;
         box.classList.remove('nm-banner-success', 'nm-banner-error');
@@ -1439,7 +1439,7 @@ function clearIcaStatus() {
     icaRuntime.statusMsg = '';
     icaRuntime.statusIsError = false;
     if (typeof document === 'undefined') return;
-    const box = document.getElementById('nm-ica-status');
+    const box = document.getElementById('wkw-ica-status');
     if (box) box.style.display = 'none';
 }
 
@@ -2223,16 +2223,16 @@ async function importZipAssetPack(file) {
 
 function unwrapIcaDecorations(container) {
     if (!container) return;
-    const wraps = container.querySelectorAll('.nm-ica-wrap');
+    const wraps = container.querySelectorAll('.wkw-ica-wrap');
     if (wraps.length) {
         wraps.forEach(wrap => {
-            const nameEl = wrap.querySelector('.nm-ica-name');
+            const nameEl = wrap.querySelector('.wkw-ica-name');
             wrap.replaceWith(document.createTextNode((nameEl ? nameEl.textContent : wrap.textContent) || ''));
         });
         if (typeof container.normalize === 'function') container.normalize();
     }
-    container.querySelectorAll('.nm-ica-avatar').forEach(img => img.remove());
-    if (container.dataset) delete container.dataset.nmIcaSig;
+    container.querySelectorAll('.wkw-ica-avatar').forEach(img => img.remove());
+    if (container.dataset) delete container.dataset.wkwIcaSig;
 }
 function clearAllIcaDecorations() {
     if (typeof document !== 'undefined') document.querySelectorAll('#chat .mes .mes_text').forEach(el => unwrapIcaDecorations(el));
@@ -2317,24 +2317,24 @@ function decorateMessageElement(mesEl, compiledMatchers = null, icaSettings = nu
     if ((scope === 'ai' && isUser) || (scope === 'user' && !isUser)) { unwrapIcaDecorations(mesText); return false; }
     const rawText = mesText.textContent || '';
     const expectedSig = hashString(`${computeIcaConfigSig(settings)}|${isUser ? 'U' : 'A'}|${rawText}`);
-    if (!force && mesText.dataset?.nmIcaSig === expectedSig) return false;
+    if (!force && mesText.dataset?.wkwIcaSig === expectedSig) return false;
     unwrapIcaDecorations(mesText);
     const ctxScene = sceneCtx || getIcaSceneContext();
     const matchers = compiledMatchers || buildCompiledAvatarMatchers(settings, ctxScene);
-    if (!matchers.length) { if (mesText.dataset) mesText.dataset.nmIcaSig = expectedSig; return false; }
+    if (!matchers.length) { if (mesText.dataset) mesText.dataset.wkwIcaSig = expectedSig; return false; }
     const walker = document.createTreeWalker(mesText, typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4);
     const textNodes = [];
     let node;
     while ((node = walker.nextNode())) {
         if (!node.nodeValue?.trim()) continue;
         const parent = node.parentElement;
-        if (!parent || parent.closest('code, pre, a, script, style, textarea, input, select, button, .nm-ica-wrap, .nm-ica-avatar, .nm-ica-name')) continue;
+        if (!parent || parent.closest('code, pre, a, script, style, textarea, input, select, button, .wkw-ica-wrap, .wkw-ica-avatar, .wkw-ica-name')) continue;
         textNodes.push(node);
     }
-    if (!textNodes.length) { if (mesText.dataset) mesText.dataset.nmIcaSig = expectedSig; return false; }
+    if (!textNodes.length) { if (mesText.dataset) mesText.dataset.wkwIcaSig = expectedSig; return false; }
     const firstOnly = settings.displayFrequency === 'first', seenChars = new Set();
     const avatarSize = Math.min(36, Math.max(18, Number(settings.avatarSize) || 22));
-    const shapeCls = settings.badgeShape === 'rounded' ? 'nm-ica-shape-rounded' : 'nm-ica-shape-circle';
+    const shapeCls = settings.badgeShape === 'rounded' ? 'wkw-ica-shape-rounded' : 'wkw-ica-shape-circle';
     const matchContext = { messageTextLower: rawText.toLowerCase(), surroundingTextLower: ctxScene.combinedRecent || '' };
     let changed = false;
     for (const tNode of textNodes) {
@@ -2354,9 +2354,9 @@ function decorateMessageElement(mesEl, compiledMatchers = null, icaSettings = nu
         for (const m of picked) {
             if (m.start > cursor) frag.appendChild(document.createTextNode(val.slice(cursor, m.start)));
             const wrap = document.createElement('span');
-            wrap.className = 'nm-ica-wrap';
+            wrap.className = 'wkw-ica-wrap';
             const img = document.createElement('img');
-            img.className = `nm-ica-avatar ${shapeCls}`;
+            img.className = `wkw-ica-avatar ${shapeCls}`;
             img.src = m.imgUrl;
             img.alt = '';
             img.setAttribute('aria-hidden', 'true');
@@ -2366,7 +2366,7 @@ function decorateMessageElement(mesEl, compiledMatchers = null, icaSettings = nu
             img.style.height = `${avatarSize}px`;
             img.addEventListener('error', () => { img.style.display = 'none'; }, { once: true });
             const nameSpan = document.createElement('span');
-            nameSpan.className = m.matcher.charEntry?.action === 'highlight' ? 'nm-ica-name nm-ica-highlight' : 'nm-ica-name';
+            nameSpan.className = m.matcher.charEntry?.action === 'highlight' ? 'wkw-ica-name wkw-ica-highlight' : 'wkw-ica-name';
             nameSpan.textContent = val.slice(m.start, m.end);
             wrap.appendChild(img);
             wrap.appendChild(nameSpan);
@@ -2377,7 +2377,7 @@ function decorateMessageElement(mesEl, compiledMatchers = null, icaSettings = nu
         tNode.parentNode.replaceChild(frag, tNode);
         changed = true;
     }
-    if (mesText.dataset) mesText.dataset.nmIcaSig = expectedSig;
+    if (mesText.dataset) mesText.dataset.wkwIcaSig = expectedSig;
     return changed;
 }
 
@@ -2505,7 +2505,7 @@ function disableInlineAvatars() {
 
 function renderIcaZipTrayUI() {
     if (typeof document === 'undefined') return;
-    const tray = document.getElementById('nm-ica-zip-tray');
+    const tray = document.getElementById('wkw-ica-zip-tray');
     if (!tray) return;
     const items = icaRuntime.pendingZipAssets || [];
     if (!items.length) { tray.style.display = 'none'; tray.innerHTML = ''; return; }
@@ -2518,15 +2518,15 @@ function renderIcaZipTrayUI() {
             ...(it.suggestedName && !charEntries.some(c => normalizeCharacterMatchKey(c.name) === normalizeCharacterMatchKey(it.suggestedName))
                 ? [`<option value="__new__:${escapeHtml(it.suggestedName)}" ${!selId ? 'selected' : ''}>+ New: ${escapeHtml(it.suggestedName)}</option>`] : []),
         ].join('');
-        return `<div class="nm-ica-tray-item" data-zip-id="${escapeHtml(it.id)}">${it.previewUrl ? `<img class="nm-ica-tray-thumb" src="${escapeHtml(it.previewUrl)}" alt="">` : ''}<div class="nm-ica-slot-info" style="min-width:120px;"><b>${escapeHtml(it.filename)}</b><span class="nm-hint">${escapeHtml(it.reason || '')}</span></div><div class="nm-ica-tray-controls"><select class="text_pole nm-ica-tray-char">${opts}</select><select class="text_pole nm-ica-tray-slot" style="max-width:115px;"><option value="default" ${it.variant !== 'alt' ? 'selected' : ''}>Default</option><option value="alt" ${it.variant === 'alt' ? 'selected' : ''}>Intimacy/Alt</option></select><button type="button" class="menu_button nm-btn-save nm-ica-tray-assign">Assign</button><button type="button" class="menu_button nm-ica-tray-dismiss" title="Dismiss">×</button></div></div>`;
+        return `<div class="wkw-ica-tray-item" data-zip-id="${escapeHtml(it.id)}">${it.previewUrl ? `<img class="wkw-ica-tray-thumb" src="${escapeHtml(it.previewUrl)}" alt="">` : ''}<div class="wkw-ica-slot-info" style="min-width:120px;"><b>${escapeHtml(it.filename)}</b><span class="nm-hint">${escapeHtml(it.reason || '')}</span></div><div class="wkw-ica-tray-controls"><select class="text_pole wkw-ica-tray-char">${opts}</select><select class="text_pole wkw-ica-tray-slot" style="max-width:115px;"><option value="default" ${it.variant !== 'alt' ? 'selected' : ''}>Default</option><option value="alt" ${it.variant === 'alt' ? 'selected' : ''}>Intimacy/Alt</option></select><button type="button" class="menu_button nm-btn-save wkw-ica-tray-assign">Assign</button><button type="button" class="menu_button wkw-ica-tray-dismiss" title="Dismiss">×</button></div></div>`;
     }).join('');
-    tray.innerHTML = `<div class="nm-row-between"><b>Pending / Unassigned & Numbered Duplicate Assets (${items.length})</b><button type="button" id="nm-ica-tray-clear" class="menu_button">Clear Tray</button></div><div class="nm-ica-tray-list">${rowsHtml}</div>`;
+    tray.innerHTML = `<div class="nm-row-between"><b>Pending / Unassigned & Numbered Duplicate Assets (${items.length})</b><button type="button" id="wkw-ica-tray-clear" class="menu_button">Clear Tray</button></div><div class="wkw-ica-tray-list">${rowsHtml}</div>`;
     tray.style.display = 'flex';
 }
 
 function renderInlineAvatarManagerUI() {
     if (typeof document === 'undefined') return;
-    const listEl = document.getElementById('nm-ica-char-list');
+    const listEl = document.getElementById('wkw-ica-char-list');
     if (!listEl) return;
     const entries = Object.values(getInlineAvatarSettings().characters || {});
     if (!entries.length) {
@@ -2535,22 +2535,22 @@ function renderInlineAvatarManagerUI() {
     }
     const renderSlot = (entry, slotKey, label, manualFlag) => {
         const av = entry[slotKey], slotName = slotKey === 'altAvatar' ? 'alt' : 'default';
-        const thumb = av?.url ? `<img class="nm-ica-thumb" src="${escapeHtml(av.url)}" alt="">` : '<div class="nm-ica-thumb nm-ica-thumb-empty">None</div>';
+        const thumb = av?.url ? `<img class="wkw-ica-thumb" src="${escapeHtml(av.url)}" alt="">` : '<div class="wkw-ica-thumb wkw-ica-thumb-empty">None</div>';
         const tag = av?.url ? `${av.storageType === 'data-url-fallback' ? 'inline' : av.storageType === 'character-card' ? 'card' : 'saved'}${manualFlag ? ' • manual' : ''}` : 'empty';
-        return `<div class="nm-ica-slot">${thumb}<div class="nm-ica-slot-info"><span class="nm-hint"><b>${escapeHtml(label)}</b> (${escapeHtml(tag)})</span><div class="nm-ica-slot-actions"><button type="button" class="menu_button nm-ica-upload-slot" data-char-id="${escapeHtml(entry.id)}" data-slot="${slotName}">${av?.url ? 'Replace' : 'Upload'}</button>${av?.url ? `<button type="button" class="menu_button nm-ica-clear-slot" data-char-id="${escapeHtml(entry.id)}" data-slot="${slotName}">Remove</button>` : ''}</div></div></div>`;
+        return `<div class="wkw-ica-slot">${thumb}<div class="wkw-ica-slot-info"><span class="nm-hint"><b>${escapeHtml(label)}</b> (${escapeHtml(tag)})</span><div class="wkw-ica-slot-actions"><button type="button" class="menu_button wkw-ica-upload-slot" data-char-id="${escapeHtml(entry.id)}" data-slot="${slotName}">${av?.url ? 'Replace' : 'Upload'}</button>${av?.url ? `<button type="button" class="menu_button wkw-ica-clear-slot" data-char-id="${escapeHtml(entry.id)}" data-slot="${slotName}">Remove</button>` : ''}</div></div></div>`;
     };
     listEl.innerHTML = entries.map(entry => {
         const d = generateDefaultTriggersForCharacter(entry.name);
         const hint = d.first ? `Auto triggers: "${d.full}", "${d.first}"` : `Auto trigger: "${d.full}"`;
-        return `<div class="nm-ica-char-card" data-char-id="${escapeHtml(entry.id)}"><div class="nm-ica-char-top"><div><b>${escapeHtml(entry.name)}</b><div class="nm-hint">${escapeHtml(hint)}</div></div><button type="button" class="menu_button nm-ica-del-char" data-char-id="${escapeHtml(entry.id)}" title="Delete character rule">Delete</button></div><div class="nm-ica-slots">${renderSlot(entry, 'defaultAvatar', 'Default Avatar', entry.manualDefault)}${renderSlot(entry, 'altAvatar', 'Intimacy / Alt', entry.manualAlt)}</div><label class="nm-field"><span>Custom Trigger Aliases (comma-separated, e.g., Seraphine Rothwell, Seraphine, Lady Sera)</span><input type="text" class="text_pole nm-ica-char-aliases" data-char-id="${escapeHtml(entry.id)}" value="${escapeHtml(entry.aliases || '')}" placeholder="Add aliases, nicknames, or explicit last name"></label><div class="nm-grid-2"><label class="nm-field"><span>Match Mode</span><select class="text_pole nm-ica-char-mode" data-char-id="${escapeHtml(entry.id)}"><option value="default" ${(!entry.matchMode || entry.matchMode === 'default') ? 'selected' : ''}>Default (Full + First)</option><option value="custom_only" ${entry.matchMode === 'custom_only' ? 'selected' : ''}>Custom Aliases Only</option><option value="include_last" ${entry.matchMode === 'include_last' ? 'selected' : ''}>Include Last Name</option><option value="disabled" ${entry.matchMode === 'disabled' ? 'selected' : ''}>Disabled</option></select></label><label class="nm-field"><span>Action / Behavior</span><select class="text_pole nm-ica-char-action" data-char-id="${escapeHtml(entry.id)}"><option value="badge" ${(!entry.action || entry.action === 'badge') ? 'selected' : ''}>Inline Avatar Badge</option><option value="highlight" ${entry.action === 'highlight' ? 'selected' : ''}>Avatar + Highlight Name</option><option value="switch_variant" ${entry.action === 'switch_variant' ? 'selected' : ''}>Switch Variant on Keyword</option></select></label></div><label class="nm-field"><span>Per-Character Variant Keywords (optional, comma-separated)</span><input type="text" class="text_pole nm-ica-char-vkw" data-char-id="${escapeHtml(entry.id)}" value="${escapeHtml(entry.variantKeywords || '')}" placeholder="Optional extra keywords for switching to Alt"></label></div>`;
+        return `<div class="wkw-ica-char-card" data-char-id="${escapeHtml(entry.id)}"><div class="wkw-ica-char-top"><div><b>${escapeHtml(entry.name)}</b><div class="nm-hint">${escapeHtml(hint)}</div></div><button type="button" class="menu_button wkw-ica-del-char" data-char-id="${escapeHtml(entry.id)}" title="Delete character rule">Delete</button></div><div class="wkw-ica-slots">${renderSlot(entry, 'defaultAvatar', 'Default Avatar', entry.manualDefault)}${renderSlot(entry, 'altAvatar', 'Intimacy / Alt', entry.manualAlt)}</div><label class="nm-field"><span>Custom Trigger Aliases (comma-separated, e.g., Seraphine Rothwell, Seraphine, Lady Sera)</span><input type="text" class="text_pole wkw-ica-char-aliases" data-char-id="${escapeHtml(entry.id)}" value="${escapeHtml(entry.aliases || '')}" placeholder="Add aliases, nicknames, or explicit last name"></label><div class="nm-grid-2"><label class="nm-field"><span>Match Mode</span><select class="text_pole wkw-ica-char-mode" data-char-id="${escapeHtml(entry.id)}"><option value="default" ${(!entry.matchMode || entry.matchMode === 'default') ? 'selected' : ''}>Default (Full + First)</option><option value="custom_only" ${entry.matchMode === 'custom_only' ? 'selected' : ''}>Custom Aliases Only</option><option value="include_last" ${entry.matchMode === 'include_last' ? 'selected' : ''}>Include Last Name</option><option value="disabled" ${entry.matchMode === 'disabled' ? 'selected' : ''}>Disabled</option></select></label><label class="nm-field"><span>Action / Behavior</span><select class="text_pole wkw-ica-char-action" data-char-id="${escapeHtml(entry.id)}"><option value="badge" ${(!entry.action || entry.action === 'badge') ? 'selected' : ''}>Inline Avatar Badge</option><option value="highlight" ${entry.action === 'highlight' ? 'selected' : ''}>Avatar + Highlight Name</option><option value="switch_variant" ${entry.action === 'switch_variant' ? 'selected' : ''}>Switch Variant on Keyword</option></select></label></div><label class="nm-field"><span>Per-Character Variant Keywords (optional, comma-separated)</span><input type="text" class="text_pole wkw-ica-char-vkw" data-char-id="${escapeHtml(entry.id)}" value="${escapeHtml(entry.variantKeywords || '')}" placeholder="Optional extra keywords for switching to Alt"></label></div>`;
     }).join('');
 }
 
 function syncInlineAvatarSettingsToUI() {
     if (typeof document === 'undefined') return;
-    const ica = getInlineAvatarSettings(), section = document.getElementById('nm-ica-section');
+    const ica = getInlineAvatarSettings(), section = document.getElementById('wkw-ica-section');
     if (!section) return;
-    for (const el of section.querySelectorAll('[data-nm-ica-setting]')) {
+    for (const el of section.querySelectorAll('[data-wkw-ica-setting]')) {
         const val = getByPath(ica, el.dataset.nmIcaSetting);
         if (el.type === 'checkbox') el.checked = Boolean(val);
         else el.value = val ?? '';
@@ -2559,14 +2559,14 @@ function syncInlineAvatarSettingsToUI() {
 
 function bindInlineAvatarUIEvents() {
     if (typeof document === 'undefined') return;
-    const section = document.getElementById('nm-ica-section');
-    if (!section || section.dataset.nmIcaBound) return;
-    section.dataset.nmIcaBound = '1';
+    const section = document.getElementById('wkw-ica-section');
+    if (!section || section.dataset.wkwIcaBound) return;
+    section.dataset.wkwIcaBound = '1';
 
     section.addEventListener('change', async (e) => {
         const t = e.target;
         if (!t) return;
-        const settingEl = t.closest?.('[data-nm-ica-setting]');
+        const settingEl = t.closest?.('[data-wkw-ica-setting]');
         if (settingEl) {
             const ica = getInlineAvatarSettings(), path = settingEl.dataset.nmIcaSetting;
             const val = settingEl.type === 'checkbox' ? settingEl.checked : (path === 'avatarSize' ? Math.min(36, Math.max(18, Number(settingEl.value) || 22)) : settingEl.value);
@@ -2577,25 +2577,25 @@ function bindInlineAvatarUIEvents() {
             else if (ica.enabled) scheduleIcaReprocess({ force: true });
             return;
         }
-        if (t.classList?.contains('nm-ica-char-aliases') || t.classList?.contains('nm-ica-char-mode') || t.classList?.contains('nm-ica-char-action') || t.classList?.contains('nm-ica-char-vkw')) {
+        if (t.classList?.contains('wkw-ica-char-aliases') || t.classList?.contains('wkw-ica-char-mode') || t.classList?.contains('wkw-ica-char-action') || t.classList?.contains('wkw-ica-char-vkw')) {
             const ica = getInlineAvatarSettings(), entry = ica.characters?.[t.dataset.charId];
             if (!entry) return;
-            if (t.classList.contains('nm-ica-char-aliases')) entry.aliases = t.value;
-            else if (t.classList.contains('nm-ica-char-mode')) entry.matchMode = t.value;
-            else if (t.classList.contains('nm-ica-char-action')) entry.action = t.value;
-            else if (t.classList.contains('nm-ica-char-vkw')) entry.variantKeywords = t.value;
+            if (t.classList.contains('wkw-ica-char-aliases')) entry.aliases = t.value;
+            else if (t.classList.contains('wkw-ica-char-mode')) entry.matchMode = t.value;
+            else if (t.classList.contains('wkw-ica-char-action')) entry.action = t.value;
+            else if (t.classList.contains('wkw-ica-char-vkw')) entry.variantKeywords = t.value;
             entry.updatedAt = Date.now();
             persistInlineAvatarSettings(false);
             invalidateIcaMatcherCache();
             if (ica.enabled) scheduleIcaReprocess({ force: true });
             return;
         }
-        if (t.id === 'nm-ica-png-file' || t.id === 'nm-ica-zip-file') {
+        if (t.id === 'wkw-ica-png-file' || t.id === 'wkw-ica-zip-file') {
             const file = t.files?.[0]; t.value = '';
-            if (file) await (t.id === 'nm-ica-png-file' ? inspectLocalPngFile(file) : importZipAssetPack(file));
+            if (file) await (t.id === 'wkw-ica-png-file' ? inspectLocalPngFile(file) : importZipAssetPack(file));
             return;
         }
-        if (t.id === 'nm-ica-single-img-file') {
+        if (t.id === 'wkw-ica-single-img-file') {
             const file = t.files?.[0]; t.value = '';
             const target = icaRuntime.pendingUploadTarget; icaRuntime.pendingUploadTarget = null;
             if (file && target) {
@@ -2615,15 +2615,15 @@ function bindInlineAvatarUIEvents() {
         const t = e.target;
         if (!t) return;
         try {
-            if (t.closest?.('#nm-ica-clear-status')) { clearIcaStatus(); return; }
-            if (t.closest?.('#nm-ica-btn-scan-png')) { await scanActivePngCard({ auto: false }); return; }
-            if (t.closest?.('#nm-ica-btn-pick-png')) { document.getElementById('nm-ica-png-file')?.click(); return; }
-            if (t.closest?.('#nm-ica-btn-import-zip')) { document.getElementById('nm-ica-zip-file')?.click(); return; }
-            if (t.closest?.('#nm-ica-btn-sync-chars')) { syncCharactersFromCurrentChat(); renderInlineAvatarManagerUI(); setIcaStatus('Synced active chat character(s) into Inline Avatar Manager.', false); return; }
-            if (t.closest?.('#nm-ica-btn-reprocess')) { const n = runIcaReprocess({ force: true }); setIcaStatus(`Reprocessed chat messages (${n} decorated).`, false); return; }
-            if (t.closest?.('#nm-ica-tray-clear')) { clearPendingZipTray(); return; }
-            if (t.closest?.('#nm-ica-btn-add-char')) {
-                const inp = document.getElementById('nm-ica-new-char-name'), name = (inp?.value || '').trim();
+            if (t.closest?.('#wkw-ica-clear-status')) { clearIcaStatus(); return; }
+            if (t.closest?.('#wkw-ica-btn-scan-png')) { await scanActivePngCard({ auto: false }); return; }
+            if (t.closest?.('#wkw-ica-btn-pick-png')) { document.getElementById('wkw-ica-png-file')?.click(); return; }
+            if (t.closest?.('#wkw-ica-btn-import-zip')) { document.getElementById('wkw-ica-zip-file')?.click(); return; }
+            if (t.closest?.('#wkw-ica-btn-sync-chars')) { syncCharactersFromCurrentChat(); renderInlineAvatarManagerUI(); setIcaStatus('Synced active chat character(s) into Inline Avatar Manager.', false); return; }
+            if (t.closest?.('#wkw-ica-btn-reprocess')) { const n = runIcaReprocess({ force: true }); setIcaStatus(`Reprocessed chat messages (${n} decorated).`, false); return; }
+            if (t.closest?.('#wkw-ica-tray-clear')) { clearPendingZipTray(); return; }
+            if (t.closest?.('#wkw-ica-btn-add-char')) {
+                const inp = document.getElementById('wkw-ica-new-char-name'), name = (inp?.value || '').trim();
                 if (!name) { setIcaStatus('Enter a character name first.', true); return; }
                 upsertIcaCharacter(name); persistInlineAvatarSettings(false);
                 if (inp) inp.value = '';
@@ -2631,9 +2631,9 @@ function bindInlineAvatarUIEvents() {
                 setIcaStatus(`Added "${name}" to Inline Avatar Manager.`, false);
                 return;
             }
-            const uploadBtn = t.closest?.('.nm-ica-upload-slot');
-            if (uploadBtn) { icaRuntime.pendingUploadTarget = { charId: uploadBtn.dataset.charId, slot: uploadBtn.dataset.slot || 'default' }; document.getElementById('nm-ica-single-img-file')?.click(); return; }
-            const clearBtn = t.closest?.('.nm-ica-clear-slot');
+            const uploadBtn = t.closest?.('.wkw-ica-upload-slot');
+            if (uploadBtn) { icaRuntime.pendingUploadTarget = { charId: uploadBtn.dataset.charId, slot: uploadBtn.dataset.slot || 'default' }; document.getElementById('wkw-ica-single-img-file')?.click(); return; }
+            const clearBtn = t.closest?.('.wkw-ica-clear-slot');
             if (clearBtn) {
                 const ica = getInlineAvatarSettings(), entry = ica.characters?.[clearBtn.dataset.charId];
                 if (!entry) return;
@@ -2642,7 +2642,7 @@ function bindInlineAvatarUIEvents() {
                 if (ica.enabled) scheduleIcaReprocess({ force: true });
                 return;
             }
-            const delBtn = t.closest?.('.nm-ica-del-char');
+            const delBtn = t.closest?.('.wkw-ica-del-char');
             if (delBtn) {
                 const ica = getInlineAvatarSettings(), id = delBtn.dataset.charId, name = ica.characters?.[id]?.name || 'character';
                 if (ica.characters?.[id]) {
@@ -2652,12 +2652,12 @@ function bindInlineAvatarUIEvents() {
                 }
                 return;
             }
-            const assignBtn = t.closest?.('.nm-ica-tray-assign');
+            const assignBtn = t.closest?.('.wkw-ica-tray-assign');
             if (assignBtn) {
-                const itemEl = assignBtn.closest('.nm-ica-tray-item'), zipId = itemEl?.dataset?.zipId;
+                const itemEl = assignBtn.closest('.wkw-ica-tray-item'), zipId = itemEl?.dataset?.zipId;
                 const asset = icaRuntime.pendingZipAssets.find(x => x.id === zipId);
                 if (!asset) return;
-                const charSelVal = itemEl.querySelector('.nm-ica-tray-char')?.value || '', slotVal = itemEl.querySelector('.nm-ica-tray-slot')?.value || 'default';
+                const charSelVal = itemEl.querySelector('.wkw-ica-tray-char')?.value || '', slotVal = itemEl.querySelector('.wkw-ica-tray-slot')?.value || 'default';
                 if (!charSelVal) { setIcaStatus('Select a target character before assigning.', true); return; }
                 let charId = charSelVal, charName = '';
                 if (charSelVal.startsWith('__new__:')) {
@@ -2678,9 +2678,9 @@ function bindInlineAvatarUIEvents() {
                 }
                 return;
             }
-            const dismissBtn = t.closest?.('.nm-ica-tray-dismiss');
+            const dismissBtn = t.closest?.('.wkw-ica-tray-dismiss');
             if (dismissBtn) {
-                const zipId = dismissBtn.closest('.nm-ica-tray-item')?.dataset?.zipId;
+                const zipId = dismissBtn.closest('.wkw-ica-tray-item')?.dataset?.zipId;
                 icaRuntime.pendingZipAssets = icaRuntime.pendingZipAssets.filter(x => x.id !== zipId);
                 renderIcaZipTrayUI();
             }
@@ -2837,29 +2837,50 @@ globalThis.whoKnowsWhatGenerateInterceptor = async function (_chat, _contextSize
 
 async function bootExtension() {
     if (__wkwBooted) return;
-    __wkwBooted = true;
     hydrateWkwSettings();
     hydrateInlineAvatarSettings();
     getWkwChatData();
 
+    // Try to render the settings template. This is recoverable — failure here
+    // does not prevent WKW extraction, ICA, or prompt injection from working.
+    let settingsRendered = false;
     try {
         if (!document.getElementById('wkw-settings')) {
             const settingsHtml = await renderExtensionTemplateAsync(EXT_FOLDER, 'settings');
-            const target = jQuery('#extensions_settings2').length ? jQuery('#extensions_settings2') : jQuery('#extensions_settings');
-            target.append(settingsHtml);
+            if (settingsHtml && String(settingsHtml).trim()) {
+                const target = jQuery('#extensions_settings2').length
+                    ? jQuery('#extensions_settings2')
+                    : jQuery('#extensions_settings');
+                if (target && target.length) {
+                    target.append(settingsHtml);
+                    settingsRendered = document.getElementById('wkw-settings') !== null;
+                } else {
+                    console.error('[Whisper] Settings container (#extensions_settings2 or #extensions_settings) not found.');
+                }
+            } else {
+                console.error('[Whisper] renderExtensionTemplateAsync returned empty settings HTML.');
+            }
+        } else {
+            settingsRendered = true;
         }
     } catch (err) {
         console.error('[Whisper] Failed to render settings template:', err);
     }
 
-    syncWkwSettingsToUI();
-    syncInlineAvatarSettingsToUI();
-    bindWkwSettingsUIEvents();
-    bindInlineAvatarUIEvents();
+    // Only sync settings UI and bind events if the settings panel is in the DOM.
+    if (document.getElementById('wkw-settings')) {
+        syncWkwSettingsToUI();
+        bindWkwSettingsUIEvents();
+        syncInlineAvatarSettingsToUI();
+        bindInlineAvatarUIEvents();
+    }
+
     registerWkwEvents();
     initIcaOnBoot();
     injectWkwPrompt();
     setWkwStatus('Idle');
+
+    __wkwBooted = true;
 }
 
 function initIcaOnBoot() {

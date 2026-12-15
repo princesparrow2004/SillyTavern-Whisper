@@ -39,36 +39,36 @@
                  SECTION A — INLINE CHARACTER NAME AVATARS
                  Original ICA Section 6 preserved wherever possible.
                  ============================================================ -->
-            <details id="nm-ica-section" class="nm-section">
+            <details id="wkw-ica-section" class="nm-section">
                 <summary class="nm-section-summary">Inline Character Name Avatars</summary>
                 <div class="nm-section-body">
-                    <div id="nm-ica-status" class="nm-banner nm-banner-success" style="display:none;">
-                        <span id="nm-ica-status-text"></span>
-                        <button type="button" id="nm-ica-clear-status" class="nm-banner-close" title="Dismiss">×</button>
+                    <div id="wkw-ica-status" class="nm-banner nm-banner-success" style="display:none;">
+                        <span id="wkw-ica-status-text"></span>
+                        <button type="button" id="wkw-ica-clear-status" class="nm-banner-close" title="Dismiss">×</button>
                     </div>
 
                     <div class="nm-toggle-grid">
-                        <label class="nm-toggle-item"><input type="checkbox" data-nm-ica-setting="enabled"><span>Enable Inline Avatars</span></label>
-                        <label class="nm-toggle-item"><input type="checkbox" data-nm-ica-setting="autoScanPngCard"><span>Auto-Scan PNG Card on Chat Load</span></label>
+                        <label class="nm-toggle-item"><input type="checkbox" data-wkw-ica-setting="enabled"><span>Enable Inline Avatars</span></label>
+                        <label class="nm-toggle-item"><input type="checkbox" data-wkw-ica-setting="autoScanPngCard"><span>Auto-Scan PNG Card on Chat Load</span></label>
                     </div>
 
                     <div class="nm-grid-3">
                         <label class="nm-field"><span>Display Frequency</span>
-                            <select class="text_pole" data-nm-ica-setting="displayFrequency">
+                            <select class="text_pole" data-wkw-ica-setting="displayFrequency">
                                 <option value="every">Every mention</option>
                                 <option value="first">First mention per message</option>
                                 <option value="active_scene">Active scene characters only</option>
                             </select>
                         </label>
                         <label class="nm-field"><span>Message Scope</span>
-                            <select class="text_pole" data-nm-ica-setting="messageScope">
+                            <select class="text_pole" data-wkw-ica-setting="messageScope">
                                 <option value="ai">AI messages only</option>
                                 <option value="user">User messages only</option>
                                 <option value="both">Both</option>
                             </select>
                         </label>
                         <label class="nm-field"><span>Variant Mode</span>
-                            <select class="text_pole" data-nm-ica-setting="variantMode">
+                            <select class="text_pole" data-wkw-ica-setting="variantMode">
                                 <option value="default">Default avatar</option>
                                 <option value="alt">Intimacy/Alt avatar</option>
                                 <option value="auto">Auto-switch</option>
@@ -78,7 +78,7 @@
 
                     <div class="nm-grid-2">
                         <label class="nm-field"><span>Avatar Size</span>
-                            <select class="text_pole" data-nm-ica-setting="avatarSize">
+                            <select class="text_pole" data-wkw-ica-setting="avatarSize">
                                 <option value="18">18px</option><option value="19">19px</option><option value="20">20px</option>
                                 <option value="21">21px</option><option value="22">22px</option><option value="23">23px</option>
                                 <option value="24">24px</option><option value="25">25px</option><option value="26">26px</option>
@@ -89,7 +89,7 @@
                             </select>
                         </label>
                         <label class="nm-field"><span>Badge Shape</span>
-                            <select class="text_pole" data-nm-ica-setting="badgeShape">
+                            <select class="text_pole" data-wkw-ica-setting="badgeShape">
                                 <option value="circle">Circular</option>
                                 <option value="rounded">Rounded</option>
                             </select>
@@ -98,29 +98,29 @@
 
                     <label class="nm-field">
                         <span>Auto-Switch Intimacy / Affection Keywords (comma-separated)</span>
-                        <textarea rows="2" class="text_pole" data-nm-ica-setting="intimacyKeywords" placeholder="kiss, embrace, blush, intimate, affection..."></textarea>
+                        <textarea rows="2" class="text_pole" data-wkw-ica-setting="intimacyKeywords" placeholder="kiss, embrace, blush, intimate, affection..."></textarea>
                     </label>
 
                     <div class="nm-subhead">Dual Image Import Sources</div>
                     <div class="nm-action-grid">
-                        <button type="button" id="nm-ica-btn-scan-png" class="menu_button"><i class="fa-solid fa-id-card"></i> Scan Active PNG Card</button>
-                        <button type="button" id="nm-ica-btn-pick-png" class="menu_button"><i class="fa-solid fa-image"></i> Inspect Local PNG Card</button>
-                        <button type="button" id="nm-ica-btn-import-zip" class="menu_button"><i class="fa-solid fa-file-zipper"></i> Import .zip Asset Pack</button>
-                        <button type="button" id="nm-ica-btn-sync-chars" class="menu_button"><i class="fa-solid fa-users"></i> Sync Chat Characters</button>
-                        <button type="button" id="nm-ica-btn-reprocess" class="menu_button"><i class="fa-solid fa-wand-magic-sparkles"></i> Reprocess Messages</button>
+                        <button type="button" id="wkw-ica-btn-scan-png" class="menu_button"><i class="fa-solid fa-id-card"></i> Scan Active PNG Card</button>
+                        <button type="button" id="wkw-ica-btn-pick-png" class="menu_button"><i class="fa-solid fa-image"></i> Inspect Local PNG Card</button>
+                        <button type="button" id="wkw-ica-btn-import-zip" class="menu_button"><i class="fa-solid fa-file-zipper"></i> Import .zip Asset Pack</button>
+                        <button type="button" id="wkw-ica-btn-sync-chars" class="menu_button"><i class="fa-solid fa-users"></i> Sync Chat Characters</button>
+                        <button type="button" id="wkw-ica-btn-reprocess" class="menu_button"><i class="fa-solid fa-wand-magic-sparkles"></i> Reprocess Messages</button>
                     </div>
-                    <input type="file" id="nm-ica-png-file" accept=".png,image/png" style="display:none;">
-                    <input type="file" id="nm-ica-zip-file" accept=".zip,application/zip,application/x-zip-compressed" style="display:none;">
-                    <input type="file" id="nm-ica-single-img-file" accept=".webp,.png,.jpg,.jpeg,image/webp,image/png,image/jpeg" style="display:none;">
+                    <input type="file" id="wkw-ica-png-file" accept=".png,image/png" style="display:none;">
+                    <input type="file" id="wkw-ica-zip-file" accept=".zip,application/zip,application/x-zip-compressed" style="display:none;">
+                    <input type="file" id="wkw-ica-single-img-file" accept=".webp,.png,.jpg,.jpeg,image/webp,image/png,image/jpeg" style="display:none;">
 
-                    <div id="nm-ica-zip-tray" class="nm-ica-tray" style="display:none;"></div>
+                    <div id="wkw-ica-zip-tray" class="wkw-ica-tray" style="display:none;"></div>
 
                     <div class="nm-subhead">Inline Avatar Manager</div>
                     <div class="nm-row-between">
-                        <input type="text" id="nm-ica-new-char-name" class="text_pole nm-grow" placeholder="Character full name (e.g., Seraphine Rothwell)">
-                        <button type="button" id="nm-ica-btn-add-char" class="menu_button nm-btn-primary"><i class="fa-solid fa-plus"></i> Add Character</button>
+                        <input type="text" id="wkw-ica-new-char-name" class="text_pole nm-grow" placeholder="Character full name (e.g., Seraphine Rothwell)">
+                        <button type="button" id="wkw-ica-btn-add-char" class="menu_button nm-btn-primary"><i class="fa-solid fa-plus"></i> Add Character</button>
                     </div>
-                    <div id="nm-ica-char-list" class="nm-ica-char-list"></div>
+                    <div id="wkw-ica-char-list" class="wkw-ica-char-list"></div>
                 </div>
             </details>
 
