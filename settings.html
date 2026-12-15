@@ -1,0 +1,218 @@
+<div id="wkw-settings" class="nm-root">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <div class="nm-header-title">
+                <span id="wkw-header-dot" class="nm-dot nm-dot-idle"></span>
+                <b>Whisper — Character Avatars & Knowledge</b>
+                <span class="nm-badge">v1.0.0</span>
+            </div>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+
+        <div class="inline-drawer-content nm-drawer-body">
+            <!-- Feedback Banners -->
+            <div id="wkw-success-banner" class="nm-banner nm-banner-success" style="display:none;">
+                <span id="wkw-success-text">Saved!</span>
+            </div>
+            <div id="wkw-error-banner" class="nm-banner nm-banner-error" style="display:none;">
+                <span id="wkw-error-text"></span>
+                <button type="button" id="wkw-clear-error" class="nm-banner-close" title="Dismiss">×</button>
+            </div>
+
+            <!-- Live Status Strip -->
+            <div class="nm-status-row">
+                <div id="wkw-status-pill" class="nm-status-pill">Idle</div>
+            </div>
+
+            <!-- Action Bar -->
+            <div class="nm-action-grid">
+                <button type="button" id="wkw-btn-scan-now" class="menu_button nm-btn-primary"><i class="fa-solid fa-magnifying-glass-chart"></i> Scan Now</button>
+                <button type="button" id="wkw-btn-add-entry" class="menu_button"><i class="fa-solid fa-plus"></i> + Add Entry</button>
+                <button type="button" id="wkw-btn-export-json" class="menu_button"><i class="fa-solid fa-file-export"></i> Export JSON</button>
+                <button type="button" id="wkw-btn-import-json" class="menu_button"><i class="fa-solid fa-file-import"></i> Import JSON</button>
+                <input type="file" id="wkw-import-file" accept=".json,application/json" style="display:none;">
+                <button type="button" id="wkw-btn-save-settings" class="menu_button nm-btn-save"><i class="fa-solid fa-floppy-disk"></i> Save Settings</button>
+                <button type="button" id="wkw-btn-clear-error" class="menu_button"><i class="fa-solid fa-times"></i> Clear Error</button>
+            </div>
+
+            <!-- ============================================================
+                 SECTION A — INLINE CHARACTER NAME AVATARS
+                 Original ICA Section 6 preserved wherever possible.
+                 ============================================================ -->
+            <details id="nm-ica-section" class="nm-section">
+                <summary class="nm-section-summary">Inline Character Name Avatars</summary>
+                <div class="nm-section-body">
+                    <div id="nm-ica-status" class="nm-banner nm-banner-success" style="display:none;">
+                        <span id="nm-ica-status-text"></span>
+                        <button type="button" id="nm-ica-clear-status" class="nm-banner-close" title="Dismiss">×</button>
+                    </div>
+
+                    <div class="nm-toggle-grid">
+                        <label class="nm-toggle-item"><input type="checkbox" data-nm-ica-setting="enabled"><span>Enable Inline Avatars</span></label>
+                        <label class="nm-toggle-item"><input type="checkbox" data-nm-ica-setting="autoScanPngCard"><span>Auto-Scan PNG Card on Chat Load</span></label>
+                    </div>
+
+                    <div class="nm-grid-3">
+                        <label class="nm-field"><span>Display Frequency</span>
+                            <select class="text_pole" data-nm-ica-setting="displayFrequency">
+                                <option value="every">Every mention</option>
+                                <option value="first">First mention per message</option>
+                                <option value="active_scene">Active scene characters only</option>
+                            </select>
+                        </label>
+                        <label class="nm-field"><span>Message Scope</span>
+                            <select class="text_pole" data-nm-ica-setting="messageScope">
+                                <option value="ai">AI messages only</option>
+                                <option value="user">User messages only</option>
+                                <option value="both">Both</option>
+                            </select>
+                        </label>
+                        <label class="nm-field"><span>Variant Mode</span>
+                            <select class="text_pole" data-nm-ica-setting="variantMode">
+                                <option value="default">Default avatar</option>
+                                <option value="alt">Intimacy/Alt avatar</option>
+                                <option value="auto">Auto-switch</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <div class="nm-grid-2">
+                        <label class="nm-field"><span>Avatar Size</span>
+                            <select class="text_pole" data-nm-ica-setting="avatarSize">
+                                <option value="18">18px</option><option value="19">19px</option><option value="20">20px</option>
+                                <option value="21">21px</option><option value="22">22px</option><option value="23">23px</option>
+                                <option value="24">24px</option><option value="25">25px</option><option value="26">26px</option>
+                                <option value="27">27px</option><option value="28">28px</option><option value="29">29px</option>
+                                <option value="30">30px</option><option value="31">31px</option><option value="32">32px</option>
+                                <option value="33">33px</option><option value="34">34px</option><option value="35">35px</option>
+                                <option value="36">36px</option>
+                            </select>
+                        </label>
+                        <label class="nm-field"><span>Badge Shape</span>
+                            <select class="text_pole" data-nm-ica-setting="badgeShape">
+                                <option value="circle">Circular</option>
+                                <option value="rounded">Rounded</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <label class="nm-field">
+                        <span>Auto-Switch Intimacy / Affection Keywords (comma-separated)</span>
+                        <textarea rows="2" class="text_pole" data-nm-ica-setting="intimacyKeywords" placeholder="kiss, embrace, blush, intimate, affection..."></textarea>
+                    </label>
+
+                    <div class="nm-subhead">Dual Image Import Sources</div>
+                    <div class="nm-action-grid">
+                        <button type="button" id="nm-ica-btn-scan-png" class="menu_button"><i class="fa-solid fa-id-card"></i> Scan Active PNG Card</button>
+                        <button type="button" id="nm-ica-btn-pick-png" class="menu_button"><i class="fa-solid fa-image"></i> Inspect Local PNG Card</button>
+                        <button type="button" id="nm-ica-btn-import-zip" class="menu_button"><i class="fa-solid fa-file-zipper"></i> Import .zip Asset Pack</button>
+                        <button type="button" id="nm-ica-btn-sync-chars" class="menu_button"><i class="fa-solid fa-users"></i> Sync Chat Characters</button>
+                        <button type="button" id="nm-ica-btn-reprocess" class="menu_button"><i class="fa-solid fa-wand-magic-sparkles"></i> Reprocess Messages</button>
+                    </div>
+                    <input type="file" id="nm-ica-png-file" accept=".png,image/png" style="display:none;">
+                    <input type="file" id="nm-ica-zip-file" accept=".zip,application/zip,application/x-zip-compressed" style="display:none;">
+                    <input type="file" id="nm-ica-single-img-file" accept=".webp,.png,.jpg,.jpeg,image/webp,image/png,image/jpeg" style="display:none;">
+
+                    <div id="nm-ica-zip-tray" class="nm-ica-tray" style="display:none;"></div>
+
+                    <div class="nm-subhead">Inline Avatar Manager</div>
+                    <div class="nm-row-between">
+                        <input type="text" id="nm-ica-new-char-name" class="text_pole nm-grow" placeholder="Character full name (e.g., Seraphine Rothwell)">
+                        <button type="button" id="nm-ica-btn-add-char" class="menu_button nm-btn-primary"><i class="fa-solid fa-plus"></i> Add Character</button>
+                    </div>
+                    <div id="nm-ica-char-list" class="nm-ica-char-list"></div>
+                </div>
+            </details>
+
+            <!-- ============================================================
+                 SECTION B — WHO KNOWS WHAT
+                 ============================================================ -->
+            <details id="wkw-section" class="nm-section" open>
+                <summary class="nm-section-summary">Who Knows What — Character Knowledge Tracking</summary>
+                <div class="nm-section-body">
+
+                    <!-- Status and Actions -->
+                    <div class="nm-subhead">Status &amp; Actions</div>
+                    <div class="nm-action-grid">
+                        <button type="button" id="wkw-btn-scan-now-b" class="menu_button nm-btn-primary"><i class="fa-solid fa-magnifying-glass-chart"></i> Scan Now</button>
+                        <button type="button" id="wkw-btn-add-entry-b" class="menu_button"><i class="fa-solid fa-plus"></i> + Add Entry</button>
+                        <button type="button" id="wkw-btn-export-json-b" class="menu_button"><i class="fa-solid fa-file-export"></i> Export JSON</button>
+                        <button type="button" id="wkw-btn-import-json-b" class="menu_button"><i class="fa-solid fa-file-import"></i> Import JSON</button>
+                        <input type="file" id="wkw-import-file-b" accept=".json,application/json" style="display:none;">
+                    </div>
+
+                    <!-- WKW Settings -->
+                    <div class="nm-subhead">Settings &amp; Defaults</div>
+                    <div class="nm-toggle-grid">
+                        <label class="nm-toggle-item"><input type="checkbox" data-wkw-setting="enablePromptInjection" checked><span>Enable Prompt Injection</span></label>
+                        <label class="nm-toggle-item"><input type="checkbox" data-wkw-setting="autoExtractOnAi" checked><span>Auto-Extract on AI Message</span></label>
+                        <label class="nm-toggle-item"><input type="checkbox" data-wkw-setting="autoExtractOnUser"><span>Auto-Extract on User Message</span></label>
+                        <label class="nm-toggle-item"><input type="checkbox" data-wkw-setting="filterByPresentChars" checked><span>Filter by Present Characters</span></label>
+                        <label class="nm-toggle-item"><input type="checkbox" data-wkw-setting="hideUnknownFacts" checked><span>Hide Unknown Facts from Prompt</span></label>
+                    </div>
+
+                    <div class="nm-grid-3">
+                        <label class="nm-field"><span>Max Output Tokens</span>
+                            <input type="number" min="64" max="65536" step="64" class="text_pole" data-wkw-setting="maxOutputTokens" value="1600">
+                        </label>
+                        <label class="nm-field"><span>Batch Size</span>
+                            <input type="number" min="1" max="50" class="text_pole" data-wkw-setting="batchSize" value="4">
+                        </label>
+                        <label class="nm-field"><span>Lookback Window</span>
+                            <input type="number" min="1" max="50" class="text_pole" data-wkw-setting="lookbackWindow" value="8">
+                        </label>
+                        <label class="nm-field"><span>Max Token Budget</span>
+                            <input type="number" min="0" max="200000" step="100" class="text_pole" data-wkw-setting="maxTokenBudget" value="2000">
+                        </label>
+                        <label class="nm-field"><span>Injection Depth</span>
+                            <input type="number" min="0" max="99" class="text_pole" data-wkw-setting="injectionDepth" value="2">
+                        </label>
+                    </div>
+
+                    <!-- Connection Manager -->
+                    <div class="nm-subhead">Connection Manager</div>
+                    <div class="nm-grid-2">
+                        <label class="nm-field"><span>API Profile</span>
+                            <select class="text_pole" data-wkw-setting="connectionProfileId">
+                                <option value="">Use Active SillyTavern API</option>
+                            </select>
+                        </label>
+                        <label class="nm-field nm-hint" style="align-self:end;">Profiles loaded from Connection Manager. Blank = active SillyTavern API.</label>
+                    </div>
+                    <button type="button" id="wkw-btn-refresh-profiles" class="menu_button"><i class="fa-solid fa-arrows-rotate"></i> Refresh Profiles</button>
+
+                    <!-- Knowledge Entry List -->
+                    <div class="nm-subhead">Knowledge Entries</div>
+                    <div id="wkw-entry-list" class="nm-entry-list">
+                        <div class="nm-hint">No entries yet. Run "Scan Now" or add entries manually.</div>
+                    </div>
+                    <div class="nm-row-between" style="margin-top:6px;">
+                        <span id="wkw-entry-count" class="nm-hint">0 entries</span>
+                    </div>
+
+                    <!-- Manual Entry Editor -->
+                    <div class="nm-subhead">Manual Entry Editor</div>
+                    <div class="nm-field">
+                        <span>Fact / Secret</span>
+                        <input type="text" id="wkw-edit-fact" class="text_pole nm-grow" placeholder="Short factual statement...">
+                    </div>
+                    <div class="nm-grid-2">
+                        <label class="nm-field"><span>Known By</span>
+                            <input type="text" id="wkw-edit-knownby" class="text_pole" placeholder="CharA, CharB">
+                        </label>
+                        <label class="nm-field"><span>Unknown To</span>
+                            <input type="text" id="wkw-edit-unknownto" class="text_pole" placeholder="CharC, CharD">
+                        </label>
+                    </div>
+                    <div class="nm-row-between" style="margin-top:6px; gap:8px;">
+                        <button type="button" id="wkw-btn-save-entry" class="menu_button nm-btn-save"><i class="fa-solid fa-floppy-disk"></i> Save Entry</button>
+                        <button type="button" id="wkw-btn-cancel-entry" class="menu_button"><i class="fa-solid fa-times"></i> Cancel</button>
+                        <button type="button" id="wkw-btn-delete-entry" class="menu_button"><i class="fa-solid fa-trash-can"></i> Delete Entry</button>
+                    </div>
+                    <input type="hidden" id="wkw-edit-entry-id" value="">
+
+                </div>
+            </details>
+        </div>
+    </div>
+</div>

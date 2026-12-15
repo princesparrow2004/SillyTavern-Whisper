@@ -1,0 +1,16 @@
+{
+    "display_name": "Whisper — Character Avatars & Knowledge",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "dependencies": [],
+    "generate_interceptor": "whoKnowsWhatGenerateInterceptor",
+    "js": "index.js",
+    "css": "style.css",
+    "author": "PrinceSparrow",
+    "version": "1.0.0",
+    "minimum_client_version": "1.12.0",
+    "hooks": {
+        "disable": "onDisable"
+    }
+}
