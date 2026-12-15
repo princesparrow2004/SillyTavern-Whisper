@@ -22,6 +22,7 @@ let __wkwBooted = false;
 let __wkwEventsRegistered = false;
 let __wkwSettingsBound = false;
 let __icaBound = false;
+let __wkwSettingsRetryTimer = null;
 let wkwHandlers = null;
 
 const runtime = {
@@ -34,6 +35,7 @@ const runtime = {
     // chat-epoch check instead. The controller is cleared after completion and
     // aborted on chat change / disable.
     activeAbortController: null,
+    scanRunId: 0,
     scanTimer: null,
     statusText: 'Idle',
     lastError: '',
@@ -78,6 +80,12 @@ function deepMerge(target, source) {
 
 function uid(prefix = 'wkw') {
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function toSafeInt(value, fallback, min = -Infinity, max = Infinity) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
 }
 
 function escapeHtml(str) {
@@ -204,6 +212,12 @@ function getEventTypes() {
     return ctx.eventTypes || event_types;
 }
 
+function getPromptTypes() {
+    const ctx = getActiveContext();
+    return ctx.extension_prompt_types || ctx.extensionPromptTypes || extension_prompt_types
+        || { NONE: -1, IN_PROMPT: 0, IN_CHAT: 1, BEFORE_PROMPT: 2 };
+}
+
 function getStHeaders(extra = {}) {
     try {
         const ctx = getActiveContext();
@@ -306,6 +320,11 @@ function hydrateWkwSettings() {
     const extSettings = getActiveExtensionSettings();
     const existing = extSettings[MODULE_NAME];
     const merged = deepMerge(deepMerge(WKW_DEFAULT_SETTINGS, {}), isPlainObj(existing) ? existing : {});
+    merged.maxOutputTokens = toSafeInt(merged.maxOutputTokens, WKW_DEFAULT_SETTINGS.maxOutputTokens, 64, 65536);
+    merged.batchSize = toSafeInt(merged.batchSize, WKW_DEFAULT_SETTINGS.batchSize, 1, 100);
+    merged.lookbackWindow = toSafeInt(merged.lookbackWindow, WKW_DEFAULT_SETTINGS.lookbackWindow, 1, 10000);
+    merged.maxTokenBudget = toSafeInt(merged.maxTokenBudget, WKW_DEFAULT_SETTINGS.maxTokenBudget, 0, 200000);
+    merged.injectionDepth = toSafeInt(merged.injectionDepth, WKW_DEFAULT_SETTINGS.injectionDepth, 0, 99);
     extSettings[MODULE_NAME] = merged;
     return merged;
 }
@@ -331,6 +350,16 @@ function setWkwStatus(msg, isError = false) {
         pill.textContent = isError ? `Error • ${runtime.lastError.slice(0, 90)}` : (runtime.statusText || 'Idle');
         if (isError) pill.classList.add('is-error');
     }
+    const errorBanner = document.getElementById('wkw-error-banner');
+    const errorText = document.getElementById('wkw-error-text');
+    if (errorBanner) {
+        if (isError) {
+            if (errorText) errorText.textContent = runtime.lastError;
+            errorBanner.style.display = 'flex';
+        } else {
+            errorBanner.style.display = 'none';
+        }
+    }
 }
 
 function clearWkwStatus() {
@@ -338,6 +367,10 @@ function clearWkwStatus() {
     runtime.lastError = '';
     const pill = document.getElementById('wkw-status-pill');
     if (pill) { pill.textContent = 'Idle'; pill.classList.remove('is-error'); }
+    const errorBanner = document.getElementById('wkw-error-banner');
+    if (errorBanner) errorBanner.style.display = 'none';
+    const successBanner = document.getElementById('wkw-success-banner');
+    if (successBanner) successBanner.style.display = 'none';
 }
 
 // ============================================================================
@@ -357,15 +390,25 @@ function getWkwChatData() {
     if (!isPlainObj(meta.whoKnowsWhat)) {
         meta.whoKnowsWhat = getDefaultWkwChatData();
     } else {
-        const def = getDefaultWkwChatData();
         const cur = meta.whoKnowsWhat;
         if (typeof cur.lastProcessedMsgIdx !== 'number') cur.lastProcessedMsgIdx = -1;
         if (typeof cur.lastProcessedMsgHash !== 'string') cur.lastProcessedMsgHash = 'empty';
         if (!Array.isArray(cur.items)) cur.items = [];
-        // Sanitize existing entries
-        cur.items = cur.items.filter(entryValid).map(e => {
-            const sep = separateKnownUnknown(e.knownBy, e.unknownTo);
-            return { id: e.id, fact: String(e.fact || '').trim(), knownBy: sep.knownBy, unknownTo: sep.unknownTo, manualEdited: Boolean(e.manualEdited) };
+        // Sanitize existing entries without dropping legacy records that
+        // predate fields such as manualEdited or a stable id.
+        cur.items = cur.items.filter(e => isPlainObj(e) && String(e.fact || '').trim()).map(e => {
+            const kb = Array.isArray(e.knownBy) ? e.knownBy
+                : (typeof e.knownBy === 'string' ? e.knownBy.split(/[,;]/) : []);
+            const ut = Array.isArray(e.unknownTo) ? e.unknownTo
+                : (typeof e.unknownTo === 'string' ? e.unknownTo.split(/[,;]/) : []);
+            const sep = separateKnownUnknown(kb, ut);
+            return {
+                id: (typeof e.id === 'string' && e.id.trim()) ? e.id : uid('wkw_item'),
+                fact: String(e.fact || '').trim(),
+                knownBy: sep.knownBy,
+                unknownTo: sep.unknownTo,
+                manualEdited: Boolean(e.manualEdited),
+            };
         });
     }
     return meta.whoKnowsWhat;
@@ -583,8 +626,9 @@ function abortWkwRequest() {
 const EPISTEMIC_PREFIX = '[EPISTEMIC RULE: Characters may ONLY act on facts listed under Known By for them. Never leak facts to characters in Unknown To.]';
 
 function buildWkwExtractionPrompt(transcript, presentChars, allChars, existingItems) {
+    const oneLine = value => String(value ?? '').replace(/\s+/g, ' ').trim();
     const existingSummary = existingItems && existingItems.length
-        ? existingItems.map(e => `- Fact: ${escapeHtml(e.fact)} | Known By: ${(e.knownBy || []).join(', ') || 'None'} | Unknown To: ${(e.unknownTo || []).join(', ') || 'None'}`).join('\n')
+        ? existingItems.map(e => `- Fact: ${oneLine(e.fact)} | Known By: ${oneLine((e.knownBy || []).join(', ')) || 'None'} | Unknown To: ${oneLine((e.unknownTo || []).join(', ')) || 'None'}`).join('\n')
         : '(none yet)';
     const presentList = presentChars.length ? presentChars.join(', ') : '(none detected)';
     const allList = allChars.length ? allChars.join(', ') : '(none known)';
@@ -618,28 +662,52 @@ function buildWkwExtractionPrompt(transcript, presentChars, allChars, existingIt
     ].join('\n');
 }
 
+function estimateWkwTokens(text) {
+    return Math.ceil(String(text || '').length / 3.5);
+}
+
 function buildWkwInjectionText(items, presentChars, s) {
     if (!items || !items.length) return '';
     const presentLower = new Set(presentChars.map(c => normalizeName(c)));
+    const filterByPresent = s.filterByPresentChars !== false;
     const knownSection = [];
     const unknownSection = [];
     for (const item of items) {
         if (!entryValid(item)) continue;
         const kb = (item.knownBy || []).filter(n => presentLower.has(normalizeName(n)));
         const ut = (item.unknownTo || []).filter(n => presentLower.has(normalizeName(n)));
-        // If any present character is in unknownTo, never leak
+        // If any present character is in unknownTo, never leak.
         if (ut.length) continue;
-        // Known section: at least one present character in knownBy
-        if (kb.length) {
+        // Known section: facts relevant to present characters, or all facts
+        // when the user explicitly disables present-character filtering.
+        if (kb.length || !filterByPresent) {
             knownSection.push(`- Fact: ${item.fact}\n  Known By: ${(item.knownBy || []).join(', ') || 'None'}`);
         } else if (!s.hideUnknownFacts) {
             unknownSection.push(`- Fact: ${item.fact}\n  Unknown To: ${(item.unknownTo || []).join(', ') || 'Others'}`);
         }
     }
+    const budget = toSafeInt(s.maxTokenBudget, 2000, 0, 200000);
+    let used = estimateWkwTokens(EPISTEMIC_PREFIX);
+    const takeWithinBudget = (lines, header) => {
+        if (!lines.length) return [];
+        const kept = [];
+        if (budget > 0) used += estimateWkwTokens(header);
+        for (const line of lines) {
+            const lineTokens = estimateWkwTokens(line);
+            if (budget > 0 && used + lineTokens > budget) break;
+            kept.push(line);
+            if (budget > 0) used += lineTokens;
+        }
+        return kept;
+    };
+    const knownLines = takeWithinBudget(knownSection, '### Known Facts\n');
+    const unknownLines = s.hideUnknownFacts
+        ? []
+        : takeWithinBudget(unknownSection, '### Unknown to Present Characters (Do Not Leak)\n');
     const parts = [];
     parts.push(EPISTEMIC_PREFIX);
-    if (knownSection.length) parts.push('### Known Facts\n' + knownSection.join('\n'));
-    if (!s.hideUnknownFacts && unknownSection.length) parts.push('### Unknown to Present Characters (Do Not Leak)\n' + unknownSection.join('\n'));
+    if (knownLines.length) parts.push('### Known Facts\n' + knownLines.join('\n'));
+    if (unknownLines.length) parts.push('### Unknown to Present Characters (Do Not Leak)\n' + unknownLines.join('\n'));
     return parts.filter(Boolean).join('\n\n');
 }
 
@@ -650,8 +718,9 @@ function buildWkwInjectionText(items, presentChars, s) {
 function getWkwPresentChars(lookbackWindow, upToIdx = null) {
     const ctx = getActiveContext();
     const msgs = getActiveChat();
-    const maxIdx = upToIdx === null ? msgs.length - 1 : Math.min(msgs.length - 1, upToIdx);
-    const start = Math.max(0, maxIdx - Math.max(1, lookbackWindow) + 1);
+    const lookback = toSafeInt(lookbackWindow, 8, 1, 10000);
+    const maxIdx = upToIdx === null ? msgs.length - 1 : Math.min(msgs.length - 1, toSafeInt(upToIdx, msgs.length - 1, -1, 1000000));
+    const start = Math.max(0, maxIdx - lookback + 1);
     const allChars = getKnownChatCharacters(ctx);
     const presence = {};
     for (let i = start; i <= maxIdx; i++) {
@@ -676,14 +745,18 @@ function getWkwPresentChars(lookbackWindow, upToIdx = null) {
 // ============================================================================
 
 async function runWkwExtraction({ manual = false } = {}) {
-    if (runtime.busy) return { ok: false, reason: 'busy' };
+    if (runtime.busy) {
+        if (manual) setWkwStatus('Scan already in progress.', false);
+        return { ok: false, reason: 'busy' };
+    }
     const s = getWkwSettings();
-    if (!s.enablePromptInjection && !manual) return { ok: false, reason: 'disabled' };
+    // Automatic extraction is controlled by its own toggles; prompt injection
+    // is an independent feature and must not disable knowledge extraction.
     if (!manual && !s.autoExtractOnAi && !s.autoExtractOnUser) return { ok: false, reason: 'disabled' };
 
     const epoch = runtime.chatEpoch;
+    const runId = ++runtime.scanRunId;
     runtime.busy = true;
-    runtime.pendingScan = true;
     setWkwStatus('Scanning...');
 
     try {
@@ -700,7 +773,7 @@ async function runWkwExtraction({ manual = false } = {}) {
             return { ok: true, processed: 0 };
         }
 
-        const batchSize = Math.max(1, Number(s.batchSize) || 4);
+        const batchSize = toSafeInt(s.batchSize, 4, 1, 100);
         const candidates = [];
         for (let i = mem.lastProcessedMsgIdx + 1; i <= maxProcessable; i++) {
             const msg = activeChat[i];
@@ -712,9 +785,21 @@ async function runWkwExtraction({ manual = false } = {}) {
         }
 
         if (!candidates.length) {
+            const meta = getActiveChatMetadata();
+            const nextHash = computeWkwTailHash(maxProcessable);
+            setByPath(meta, 'whoKnowsWhat', {
+                ...mem,
+                lastProcessedMsgIdx: maxProcessable,
+                lastProcessedMsgHash: nextHash,
+            });
+            try {
+                await saveWkwChatData();
+            } catch (saveErr) {
+                setByPath(meta, 'whoKnowsWhat', mem);
+                throw saveErr;
+            }
             mem.lastProcessedMsgIdx = maxProcessable;
-            mem.lastProcessedMsgHash = computeWkwTailHash(maxProcessable);
-            await saveWkwChatData();
+            mem.lastProcessedMsgHash = nextHash;
             setWkwStatus('Idle');
             return { ok: true, processed: 0 };
         }
@@ -741,7 +826,7 @@ async function runWkwExtraction({ manual = false } = {}) {
             setWkwStatus(runtime.statusText);
 
             const transcript = batch.map(m => `[#${m.idx + 1}] ${m.name}: ${m.text}`).join('\n\n');
-            const { presentChars, allChars } = getWkwPresentChars(Number(s.lookbackWindow) || 8, endMsg);
+            const { presentChars, allChars } = getWkwPresentChars(s.lookbackWindow, endMsg);
 
             // Check tail hash for changes to already-processed messages
             const currentHash = computeWkwTailHash(mem.lastProcessedMsgIdx);
@@ -759,7 +844,7 @@ async function runWkwExtraction({ manual = false } = {}) {
                         { role: 'system', content: 'You are a precise JSON knowledge extractor. Output strict JSON only.' },
                         { role: 'user', content: prompt },
                     ],
-                    Number(s.maxOutputTokens) || 1600,
+                    toSafeInt(s.maxOutputTokens, 1600, 64, 65536),
                 );
             } catch (err) {
                 setWkwStatus(`Extraction failed: ${err?.message || err}`, true);
@@ -832,14 +917,28 @@ async function runWkwExtraction({ manual = false } = {}) {
         // Build the complete next state locally, persist it, and only then
         // update the live in-memory reference. On save failure the live state
         // is preserved and the cursor/hash are not advanced.
-        const epochCheck = epoch === runtime.chatEpoch;
+        const epochCheck = epoch === runtime.chatEpoch && runtime.scanRunId === runId;
         if (!epochCheck) {
             setWkwStatus('Idle');
             return { ok: false, reason: 'chat-changed' };
         }
 
         const meta = getActiveChatMetadata();
-        const nextItems = [...mem.items, ...stagedItems];
+        // Re-read live items at commit time. A manual import may have replaced
+        // the metadata object while the extraction request was in flight; using
+        // the stale snapshot here would silently discard that import.
+        const live = getWkwChatData();
+        const nextItems = [...live.items];
+        let committed = 0;
+        for (const item of stagedItems) {
+            const isDup = nextItems.some(existing => {
+                if (Boolean(existing.manualEdited)) return false;
+                return jaccardSim(item.fact, existing.fact || '') >= 0.8;
+            });
+            if (isDup) continue;
+            nextItems.push(item);
+            committed++;
+        }
         const nextHash = computeWkwTailHash(cursorIdx);
         const nextState = {
             lastProcessedMsgIdx: cursorIdx,
@@ -854,28 +953,46 @@ async function runWkwExtraction({ manual = false } = {}) {
         } catch (saveErr) {
             // Persistence failed: restore the previous live state so the
             // cursor, hash, and items are unchanged from the caller's view.
-            setByPath(meta, 'whoKnowsWhat', mem);
+            setByPath(meta, 'whoKnowsWhat', live);
             setWkwStatus(`Save failed: ${saveErr?.message || saveErr}`, true);
             return { ok: false, reason: 'save-failed', error: saveErr?.message || saveErr };
         }
 
-        // Persistence succeeded: update the live in-memory reference.
-        mem.lastProcessedMsgIdx = cursorIdx;
-        mem.lastProcessedMsgHash = nextHash;
-        mem.items = nextItems;
+        // Persistence succeeded: keep the live reference in sync for callers
+        // that captured it before the commit.
+        live.lastProcessedMsgIdx = cursorIdx;
+        live.lastProcessedMsgHash = nextHash;
+        live.items = nextItems;
 
-        setWkwStatus(`Scan complete (${stagedItems.length} new fact(s)).`);
+        setWkwStatus(`Scan complete (${committed} new fact(s)).`);
         refreshWkwEntryList();
         injectWkwPrompt();
-        return { ok: true, processed: stagedItems.length };
+        return { ok: true, processed: committed };
     } catch (err) {
         setWkwStatus(`Scan error: ${err?.message || err}`, true);
         return { ok: false, reason: 'exception', error: err?.message || err };
     } finally {
-        runtime.busy = false;
-        runtime.pendingScan = false;
-        runtime.activeAbortController = null;
-        setWkwStatus('Idle');
+        // A chat change (or a newer scan) supersedes this run. Only the current
+        // run may clear busy state or schedule a follow-up, otherwise a stale
+        // in-flight request could clobber the new chat's scan.
+        if (runtime.scanRunId === runId) {
+            runtime.busy = false;
+            runtime.activeAbortController = null;
+            // Preserve the completion/error status instead of overwriting it with
+            // "Idle" in finally. Queue one follow-up scan if an auto event arrived
+            // while the previous scan was busy.
+            const shouldRescan = runtime.pendingScan;
+            runtime.pendingScan = false;
+            if (shouldRescan) {
+                if (runtime.scanTimer) clearTimeout(runtime.scanTimer);
+                runtime.scanTimer = setTimeout(() => {
+                    runtime.scanTimer = null;
+                    if (!runtime.busy && __wkwBooted) {
+                        runWkwExtraction({ manual: false }).catch(err => setWkwStatus(`Rescan error: ${err?.message || err}`, true));
+                    }
+                }, 200);
+            }
+        }
     }
 }
 
@@ -908,13 +1025,13 @@ function injectWkwPrompt() {
         return;
     }
     const mem = getWkwChatData();
-    const { presentChars } = getWkwPresentChars(Number(s.lookbackWindow) || 8);
-    const depth = Math.max(0, Math.min(99, Number(s.injectionDepth) || 2));
+    const { presentChars } = getWkwPresentChars(s.lookbackWindow);
+    const depth = toSafeInt(s.injectionDepth, 2, 0, 99);
     const role = 0;
     // Build signatures for change detection: skip rebuild when nothing changed.
     const itemsSig = hashString(JSON.stringify(mem.items.map(i => [i.id, i.fact, i.knownBy.join(','), i.unknownTo.join(','), i.manualEdited].join('|'))));
     const presentSig = hashString(presentChars.sort().join(','));
-    const settingsSig = hashString(`${s.enablePromptInjection}|${s.hideUnknownFacts}|${s.filterByPresentChars}`);
+    const settingsSig = hashString(`${s.enablePromptInjection}|${s.hideUnknownFacts}|${s.filterByPresentChars}|${s.maxTokenBudget}`);
     if (wkwPromptCache.text && wkwPromptCache.itemsSig === itemsSig && wkwPromptCache.presentSig === presentSig && wkwPromptCache.settingsSig === settingsSig && wkwPromptCache.depth === depth && wkwPromptCache.role === role) {
         return; // Prompt unchanged; skip redundant DOM/API call.
     }
@@ -1005,6 +1122,7 @@ function saveWkwManualEntry() {
     const sep = separateKnownUnknown(knownBy, unknownTo);
     const id = idInp ? idInp.value : '';
     const mem = getWkwChatData();
+    const previousItems = deepClone(mem.items);
     if (id) {
         const idx = mem.items.findIndex(i => i.id === id);
         if (idx < 0) { setWkwStatus('Entry not found.', true); return; }
@@ -1026,20 +1144,29 @@ function saveWkwManualEntry() {
         injectWkwPrompt();
         closeWkwEntryEditor();
         setWkwStatus('Entry saved.', false);
-    }).catch(err => setWkwStatus(`Save failed: ${err?.message || err}`, true));
+    }).catch(err => {
+        mem.items = previousItems;
+        refreshWkwEntryList();
+        setWkwStatus(`Save failed: ${err?.message || err}`, true);
+    });
 }
 
 function deleteWkwManualEntry(entryId) {
     const mem = getWkwChatData();
     const idx = mem.items.findIndex(i => i.id === entryId);
     if (idx < 0) return;
+    const previousItems = deepClone(mem.items);
     mem.items.splice(idx, 1);
     saveWkwChatData().then(() => {
         refreshWkwEntryList();
         injectWkwPrompt();
         if (runtime.entryEditor.id === entryId) closeWkwEntryEditor();
         setWkwStatus('Entry deleted.', false);
-    }).catch(err => setWkwStatus(`Delete failed: ${err?.message || err}`, true));
+    }).catch(err => {
+        mem.items = previousItems;
+        refreshWkwEntryList();
+        setWkwStatus(`Delete failed: ${err?.message || err}`, true);
+    });
 }
 
 function closeWkwEntryEditor() {
@@ -1118,28 +1245,36 @@ function validateWkwImport(data) {
 
 async function importWkwJson(file) {
     if (!file) return;
+    const epoch = runtime.chatEpoch;
     try {
         const text = await file.text();
         const data = JSON.parse(text);
         if (!isPlainObj(data)) throw new Error('Invalid Whisper WKW JSON export file.');
+        if (epoch !== runtime.chatEpoch) throw new Error('Chat changed during import; import cancelled.');
         if (isExporterJson(data)) {
             return await importWkwFromExporter(data);
         }
-        validateWkwImport(data);
+        // Whisper's own export wraps the item list in chatData. Accept both
+        // the wrapper format and a bare { items: [...] } payload so exports
+        // round-trip correctly.
+        const payload = (isPlainObj(data.chatData) && Array.isArray(data.chatData.items))
+            ? data.chatData
+            : data;
+        validateWkwImport(payload);
         const mem = getWkwChatData();
         const meta = getActiveChatMetadata();
         // Build the complete next state locally before persisting.
         const nextItems = [...mem.items];
         let imported = 0, skipped = 0;
-        for (const it of data.items) {
+        for (const it of payload.items) {
             const id = String(it.id || '').trim() || uid('wkw_import');
             const fact = String(it.fact || '').trim();
             const knownBy = dedupeNames(it.knownBy || []);
             const unknownTo = dedupeNames(it.unknownTo || []);
             const sep = separateKnownUnknown(knownBy, unknownTo);
             const manual = Boolean(it.manualEdited);
-            // Skip exact duplicate of existing manual entry (checked against live state).
-            if (mem.items.some(existing => existing.id === id || (existing.fact.toLowerCase() === fact.toLowerCase() && existing.manualEdited))) {
+            // Skip exact duplicates of existing entries (id or fact).
+            if (mem.items.some(existing => existing.id === id || String(existing.fact || '').trim().toLowerCase() === fact.toLowerCase())) {
                 skipped++;
                 continue;
             }
@@ -1152,7 +1287,8 @@ async function importWkwJson(file) {
         try {
             await saveWkwChatData();
         } catch (saveErr) {
-            // Persistence failed: live state is unchanged.
+            // Persistence failed: restore the previous live state.
+            setByPath(meta, 'whoKnowsWhat', mem);
             setWkwStatus(`Import failed to save: ${saveErr?.message || saveErr}`, true);
             throw saveErr;
         }
@@ -1204,18 +1340,19 @@ async function importWkwFromExporter(data) {
     const meta = getActiveChatMetadata();
     // Build the complete next state locally before persisting.
     const nextItems = [...mem.items];
+    const seenFacts = new Set(mem.items.map(existing => String(existing.fact || '').trim().toLowerCase()).filter(Boolean));
     for (const item of candidates) {
         const fact = String(item.description || item.content || item.secret || item.entry || item.text || '').trim();
         if (!fact) continue;
-        const title = String(item.name || item.title || item.displayName || item.entryName || '').trim();
         const knownBy = dedupeNames(item.knownBy);
         const unknownTo = dedupeNames(item.unknownTo);
         const sep = separateKnownUnknown(knownBy, unknownTo);
         const factKey = fact.toLowerCase();
-        if (mem.items.some(existing => existing.fact.toLowerCase() === factKey && existing.manualEdited)) {
+        if (seenFacts.has(factKey)) {
             skipped++;
             continue;
         }
+        seenFacts.add(factKey);
         nextItems.push({ id: uid('wkw_exp'), fact, knownBy: sep.knownBy, unknownTo: sep.unknownTo, manualEdited: false });
         imported++;
     }
@@ -1225,6 +1362,8 @@ async function importWkwFromExporter(data) {
     try {
         await saveWkwChatData();
     } catch (saveErr) {
+        // Persistence failed: restore the previous live state.
+        setByPath(meta, 'whoKnowsWhat', mem);
         setWkwStatus(`Import failed to save: ${saveErr?.message || saveErr}`, true);
         throw saveErr;
     }
@@ -1290,12 +1429,15 @@ function registerWkwEvents() {
         wkwHandlers.push([evTypes.CHAT_CHANGED, () => {
             abortWkwRequest();
             runtime.chatEpoch++;
+            runtime.scanRunId++;
             runtime.busy = false;
             runtime.pendingScan = false;
+            if (runtime.scanTimer) { clearTimeout(runtime.scanTimer); runtime.scanTimer = null; }
             runtime.activeAbortController = null;
             clearWkwInjectedPrompt();
             setWkwStatus('Idle');
             injectWkwPrompt();
+            refreshWkwEntryList();
         }]);
     }
 
@@ -1358,13 +1500,18 @@ const ICA_WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
 const ICA_SUPPORTED_IMAGE_EXTS = new Set(['webp', 'png', 'jpg', 'jpeg']);
 const ICA_VARIANT_TAGS = ['intimacy', 'intimate', 'alt', 'nsfw', 'affection', 'romance', 'romantic', 'blush', 'lewd', 'spicy'];
 const ICA_MAX_INLINE_DATA_URL_LEN = 65536;
+const ICA_MIN_AVATAR_SIZE = 18;
+const ICA_MAX_AVATAR_SIZE = 36;
+const ICA_DEFAULT_AVATAR_SIZE = 36;
 
 const ICA_DEFAULT_SETTINGS = {
     enabled: true,
     displayFrequency: 'every',
     messageScope: 'both',
     variantMode: 'default',
-    avatarSize: 22,
+    avatarSize: ICA_DEFAULT_AVATAR_SIZE,
+    // Marker so a future explicit choice of 22px is not silently migrated.
+    avatarSizeUserSet: false,
     badgeShape: 'circle',
     autoScanPngCard: false,
     intimacyKeywords: 'kiss, embrace, blush, intimate, intimacy, caress, whisper, heartbeat, love, affection, tender, cuddle, hold hands, romantic, seduce, moan, breathlessly',
@@ -1388,9 +1535,9 @@ const icaRuntime = {
     // they are rebuilt only when settings or character data actually change.
     matcherCache: null,
     matcherCacheSig: '',
-    // Cached scene context, invalidated on chat change (chatEpoch bump).
+    // Cached scene context, invalidated on chat change or new/edited messages.
     sceneCtxCache: null,
-    sceneCtxEpoch: -1,
+    sceneCtxKey: '',
 };
 
 function readIcaLocalBackup() {
@@ -1399,6 +1546,28 @@ function readIcaLocalBackup() {
 function writeIcaLocalBackup(data) {
     try { localStorage.setItem(ICA_LS_BACKUP_KEY, JSON.stringify(data)); } catch (err) { /* ignore */ }
 }
+function clampIcaAvatarSize(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return ICA_DEFAULT_AVATAR_SIZE;
+    return Math.min(ICA_MAX_AVATAR_SIZE, Math.max(ICA_MIN_AVATAR_SIZE, Math.round(n)));
+}
+function applyIcaAvatarSizeToDom(size) {
+    const px = clampIcaAvatarSize(size);
+    if (typeof document === 'undefined') return px;
+    try {
+        document.documentElement?.style?.setProperty('--wkw-ica-avatar-size', `${px}px`);
+        const root = document.getElementById('chat') || document;
+        const avatars = root?.querySelectorAll?.('.wkw-ica-avatar');
+        if (avatars) {
+            avatars.forEach(img => {
+                img.style.width = `${px}px`;
+                img.style.height = `${px}px`;
+            });
+        }
+    } catch { /* ignore DOM sizing failures */ }
+    return px;
+}
+let icaAvatarSizeMigrationLogged = false;
 function hydrateInlineAvatarSettings() {
     const extSettings = getActiveExtensionSettings();
     const existing = extSettings[ICA_MODULE_NAME];
@@ -1406,7 +1575,17 @@ function hydrateInlineAvatarSettings() {
     const merged = deepMerge(deepMerge(ICA_DEFAULT_SETTINGS, isPlainObj(backup) ? backup : {}), isPlainObj(existing) ? existing : {});
     if (!isPlainObj(merged.characters)) merged.characters = {};
     if (!isPlainObj(merged.uploadedAssets)) merged.uploadedAssets = {};
-    merged.avatarSize = Math.min(36, Math.max(18, Number(merged.avatarSize) || 22));
+    // Legacy default 22px is migrated only when the user has not explicitly
+    // chosen a size. The marker is set the first time the control is changed.
+    if (merged.avatarSizeUserSet !== true && Number(merged.avatarSize) === 22) {
+        merged.avatarSize = ICA_DEFAULT_AVATAR_SIZE;
+        if (!icaAvatarSizeMigrationLogged) {
+            icaAvatarSizeMigrationLogged = true;
+            console.info('[Whisper] Migrated ICA avatar size default from 22px to 36px.');
+        }
+    }
+    merged.avatarSize = clampIcaAvatarSize(merged.avatarSize);
+    if (typeof merged.avatarSizeUserSet !== 'boolean') merged.avatarSizeUserSet = false;
     extSettings[ICA_MODULE_NAME] = merged;
     writeIcaLocalBackup(merged);
     return merged;
@@ -1939,7 +2118,8 @@ async function uploadPersistentImage(bytes, ext, filenameStem, charName = 'nexus
     const cleanExt = ext === 'jpeg' ? 'jpg' : (ICA_SUPPORTED_IMAGE_EXTS.has(ext) ? ext : 'png');
     const hash = computeBytesHash(bytes);
     const ica = getInlineAvatarSettings();
-    const existing = ica.uploadedAssets?.[hash];
+    if (!isPlainObj(ica.uploadedAssets)) ica.uploadedAssets = {};
+    const existing = ica.uploadedAssets[hash];
     if (existing?.url && (existing.storageType === 'server' || existing.storageType === 'data-url-fallback')) {
         return { ok: true, url: existing.url, storageType: existing.storageType, deduplicated: true, hash, filename: existing.filename || `${filenameStem}.${cleanExt}` };
     }
@@ -1983,6 +2163,7 @@ function upsertIcaCharacter(name, initial = {}) {
     const cleanName = String(name || '').replace(/\s+/g, ' ').trim();
     if (!cleanName) return null;
     const ica = getInlineAvatarSettings();
+    if (!isPlainObj(ica.characters)) ica.characters = {};
     const found = findIcaCharByName(cleanName);
     if (found) return { id: found[0], entry: found[1], created: false };
     const id = uid('ica_char');
@@ -2040,6 +2221,16 @@ function revokeAllIcaObjectUrls() {
     for (const url of icaRuntime.objectUrls) { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }
     icaRuntime.objectUrls.clear();
 }
+function revokeIcaObjectUrl(url) {
+    if (!url || !icaRuntime.objectUrls.has(url)) return;
+    try { URL.revokeObjectURL(url); } catch { /* ignore */ }
+    icaRuntime.objectUrls.delete(url);
+}
+function removePendingZipAsset(zipId) {
+    const item = icaRuntime.pendingZipAssets.find(x => x.id === zipId);
+    icaRuntime.pendingZipAssets = icaRuntime.pendingZipAssets.filter(x => x.id !== zipId);
+    if (item) revokeIcaObjectUrl(item.previewUrl);
+}
 function clearPendingZipTray() {
     icaRuntime.pendingZipAssets = [];
     revokeAllIcaObjectUrls();
@@ -2065,6 +2256,7 @@ async function assignImageToCharacterSlot(charId, slot, assetPayload, { manual =
     if (manual) charEntry[manualKey] = true;
     charEntry.updatedAt = Date.now();
     persistInlineAvatarSettings(false);
+    invalidateIcaMatcherCache();
     renderInlineAvatarManagerUI();
     if (ica.enabled) reprocessAllRenderedMessages({ force: true });
     return { assigned: true, cancelled: false };
@@ -2212,6 +2404,7 @@ async function importZipAssetPack(file) {
             autoMapped++;
         }
         persistInlineAvatarSettings(false);
+        invalidateIcaMatcherCache();
         renderInlineAvatarManagerUI();
         renderIcaZipTrayUI();
         if (getInlineAvatarSettings().enabled) reprocessAllRenderedMessages({ force: true });
@@ -2262,13 +2455,15 @@ function getIcaSceneContext() {
 }
 
 function getIcaSceneContextCached() {
-    const epoch = runtime.chatEpoch;
-    if (icaRuntime.sceneCtxCache && icaRuntime.sceneCtxEpoch === epoch) {
+    const activeChat = getActiveChat();
+    const recentSig = activeChat.slice(-10).map(m => `${m?.name || ''}:${m?.mes || ''}`).join('\n');
+    const cacheKey = `${runtime.chatEpoch}:${activeChat.length}:${hashString(recentSig)}`;
+    if (icaRuntime.sceneCtxCache && icaRuntime.sceneCtxKey === cacheKey) {
         return icaRuntime.sceneCtxCache;
     }
     const ctx = getIcaSceneContext();
     icaRuntime.sceneCtxCache = ctx;
-    icaRuntime.sceneCtxEpoch = epoch;
+    icaRuntime.sceneCtxKey = cacheKey;
     return ctx;
 }
 
@@ -2293,13 +2488,13 @@ function invalidateIcaMatcherCache() {
     icaRuntime.matcherCache = null;
     icaRuntime.matcherCacheSig = '';
     icaRuntime.sceneCtxCache = null;
-    icaRuntime.sceneCtxEpoch = -1;
+    icaRuntime.sceneCtxKey = '';
 }
 
 function computeIcaConfigSig(icaSettings) {
     return hashString(JSON.stringify({
         e: icaSettings.enabled, f: icaSettings.displayFrequency, s: icaSettings.messageScope,
-        v: icaSettings.variantMode, sz: icaSettings.avatarSize, sh: icaSettings.badgeShape, k: icaSettings.intimacyKeywords,
+        v: icaSettings.variantMode, sh: icaSettings.badgeShape, k: icaSettings.intimacyKeywords,
         c: Object.values(icaSettings.characters || {}).map(c => [c.id, c.name, c.aliases, c.matchMode, c.action, c.variantKeywords, c.defaultAvatar?.url || '', c.altAvatar?.url || '']),
     }));
 }
@@ -2333,7 +2528,7 @@ function decorateMessageElement(mesEl, compiledMatchers = null, icaSettings = nu
     }
     if (!textNodes.length) { if (mesText.dataset) mesText.dataset.wkwIcaSig = expectedSig; return false; }
     const firstOnly = settings.displayFrequency === 'first', seenChars = new Set();
-    const avatarSize = Math.min(36, Math.max(18, Number(settings.avatarSize) || 22));
+    const avatarSize = clampIcaAvatarSize(settings.avatarSize);
     const shapeCls = settings.badgeShape === 'rounded' ? 'wkw-ica-shape-rounded' : 'wkw-ica-shape-circle';
     const matchContext = { messageTextLower: rawText.toLowerCase(), surroundingTextLower: ctxScene.combinedRecent || '' };
     let changed = false;
@@ -2458,7 +2653,7 @@ function registerInlineAvatarEvents() {
             const ctx = getActiveContext(), key = `${ctx.chatId || ''}:${ctx.characterId || ctx.name2 || ''}`;
             if (key && icaRuntime.lastAutoScannedKey !== key) {
                 icaRuntime.lastAutoScannedKey = key;
-                scanActivePngCard({ auto: true }).catch(err => /* ignore */);
+                scanActivePngCard({ auto: true }).catch(() => { /* ignore */ });
             }
         }
     };
@@ -2489,6 +2684,8 @@ function unregisterInlineAvatarEvents() {
 }
 function enableInlineAvatars() {
     hydrateInlineAvatarSettings();
+    applyIcaAvatarSizeToDom(getInlineAvatarSettings().avatarSize);
+    invalidateIcaMatcherCache();
     registerInlineAvatarEvents();
     syncCharactersFromCurrentChat();
     renderInlineAvatarManagerUI();
@@ -2551,7 +2748,7 @@ function syncInlineAvatarSettingsToUI() {
     const ica = getInlineAvatarSettings(), section = document.getElementById('wkw-ica-section');
     if (!section) return;
     for (const el of section.querySelectorAll('[data-wkw-ica-setting]')) {
-        const val = getByPath(ica, el.dataset.nmIcaSetting);
+        const val = getByPath(ica, el.dataset.wkwIcaSetting);
         if (el.type === 'checkbox') el.checked = Boolean(val);
         else el.value = val ?? '';
     }
@@ -2563,14 +2760,22 @@ function bindInlineAvatarUIEvents() {
     if (!section || section.dataset.wkwIcaBound) return;
     section.dataset.wkwIcaBound = '1';
 
-    section.addEventListener('change', async (e) => {
+    const onChange = async (e) => {
         const t = e.target;
         if (!t) return;
         const settingEl = t.closest?.('[data-wkw-ica-setting]');
         if (settingEl) {
-            const ica = getInlineAvatarSettings(), path = settingEl.dataset.nmIcaSetting;
-            const val = settingEl.type === 'checkbox' ? settingEl.checked : (path === 'avatarSize' ? Math.min(36, Math.max(18, Number(settingEl.value) || 22)) : settingEl.value);
+            const ica = getInlineAvatarSettings(), path = settingEl.dataset.wkwIcaSetting;
+            const val = settingEl.type === 'checkbox' ? settingEl.checked : (path === 'avatarSize' ? clampIcaAvatarSize(settingEl.value) : settingEl.value);
             setByPath(ica, path, val);
+            if (path === 'avatarSize') {
+                // Global display size only: update existing avatars in place.
+                // No matcher invalidation or chat reprocess is needed here.
+                ica.avatarSizeUserSet = true;
+                applyIcaAvatarSizeToDom(val);
+                persistInlineAvatarSettings(false);
+                return;
+            }
             persistInlineAvatarSettings(false);
             invalidateIcaMatcherCache();
             if (path === 'enabled') { if (val) enableInlineAvatars(); else disableInlineAvatars(); }
@@ -2609,6 +2814,9 @@ function bindInlineAvatarUIEvents() {
                 setIcaStatus(`Saved ${target.slot === 'alt' ? 'Intimacy/Alt' : 'Default'} avatar for "${charEntry.name}".`, false);
             }
         }
+    };
+    section.addEventListener('change', (e) => {
+        onChange(e).catch(err => setIcaStatus(err?.message || String(err), true));
     });
 
     section.addEventListener('click', async (e) => {
@@ -2672,7 +2880,7 @@ function bindInlineAvatarUIEvents() {
                 if (!up.ok) { setIcaStatus(up.error || 'Failed to upload asset.', true); return; }
                 const res = await assignImageToCharacterSlot(charId, slotVal, up, { manual: true, confirmOverwrite: true });
                 if (res.assigned) {
-                    icaRuntime.pendingZipAssets = icaRuntime.pendingZipAssets.filter(x => x.id !== zipId);
+                    removePendingZipAsset(zipId);
                     renderIcaZipTrayUI();
                     setIcaStatus(`Assigned "${asset.filename}" as ${slotVal === 'alt' ? 'Intimacy/Alt' : 'Default'} avatar for "${charName}".`, false);
                 }
@@ -2681,7 +2889,7 @@ function bindInlineAvatarUIEvents() {
             const dismissBtn = t.closest?.('.wkw-ica-tray-dismiss');
             if (dismissBtn) {
                 const zipId = dismissBtn.closest('.wkw-ica-tray-item')?.dataset?.zipId;
-                icaRuntime.pendingZipAssets = icaRuntime.pendingZipAssets.filter(x => x.id !== zipId);
+                removePendingZipAsset(zipId);
                 renderIcaZipTrayUI();
             }
         } catch (err) {
@@ -2712,7 +2920,7 @@ function bindWkwSettingsUIEvents() {
             } else if (el.type === 'number') {
                 const raw = el.value === '' ? NaN : Number(el.value);
                 const fallback = WKW_DEFAULT_SETTINGS[path] ?? 0;
-                val = Number.isFinite(raw) ? raw : fallback;
+                val = Number.isFinite(raw) ? Math.round(raw) : fallback;
                 if (el.min !== '' && Number.isFinite(Number(el.min))) val = Math.max(Number(el.min), val);
                 if (el.max !== '' && Number.isFinite(Number(el.max))) val = Math.min(Number(el.max), val);
             } else {
@@ -2761,6 +2969,7 @@ function bindWkwSettingsUIEvents() {
                     persistWkwSettings(true);
                     injectWkwPrompt();
                     break;
+                case 'wkw-clear-error':
                 case 'wkw-btn-clear-error':
                     clearWkwStatus();
                     break;
@@ -2835,50 +3044,83 @@ globalThis.whoKnowsWhatGenerateInterceptor = async function (_chat, _contextSize
 // Boot & Lifecycle
 // ============================================================================
 
-async function bootExtension() {
-    if (__wkwBooted) return;
-    hydrateWkwSettings();
-    hydrateInlineAvatarSettings();
-    getWkwChatData();
-
-    // Try to render the settings template. This is recoverable — failure here
-    // does not prevent WKW extraction, ICA, or prompt injection from working.
-    let settingsRendered = false;
+async function renderWkwSettingsPanel() {
+    if (typeof document === 'undefined' || typeof jQuery !== 'function') return false;
+    if (document.getElementById('wkw-settings')) return true;
     try {
-        if (!document.getElementById('wkw-settings')) {
-            const settingsHtml = await renderExtensionTemplateAsync(EXT_FOLDER, 'settings');
-            if (settingsHtml && String(settingsHtml).trim()) {
-                const target = jQuery('#extensions_settings2').length
-                    ? jQuery('#extensions_settings2')
-                    : jQuery('#extensions_settings');
-                if (target && target.length) {
-                    target.append(settingsHtml);
-                    settingsRendered = document.getElementById('wkw-settings') !== null;
-                } else {
-                    console.error('[Whisper] Settings container (#extensions_settings2 or #extensions_settings) not found.');
-                }
-            } else {
-                console.error('[Whisper] renderExtensionTemplateAsync returned empty settings HTML.');
-            }
-        } else {
-            settingsRendered = true;
+        const settingsHtml = await renderExtensionTemplateAsync(EXT_FOLDER, 'settings');
+        if (!settingsHtml || !String(settingsHtml).trim()) {
+            console.error('[Whisper] renderExtensionTemplateAsync returned empty settings HTML.');
+            return false;
         }
+        const target = jQuery('#extensions_settings2').length
+            ? jQuery('#extensions_settings2')
+            : jQuery('#extensions_settings');
+        if (!target || !target.length) {
+            console.error('[Whisper] Settings container (#extensions_settings2 or #extensions_settings) not found.');
+            return false;
+        }
+        target.append(settingsHtml);
+        if (!document.getElementById('wkw-settings')) {
+            console.error('[Whisper] Settings HTML was appended but #wkw-settings is still missing.');
+            return false;
+        }
+        return true;
     } catch (err) {
         console.error('[Whisper] Failed to render settings template:', err);
+        return false;
+    }
+}
+
+function bindWkwSettingsUiIfPresent() {
+    if (typeof document === 'undefined' || !document.getElementById('wkw-settings')) return false;
+    try { syncWkwSettingsToUI(); } catch (err) { console.error('[Whisper] WKW settings sync failed:', err); }
+    try { bindWkwSettingsUIEvents(); } catch (err) { console.error('[Whisper] WKW settings binding failed:', err); }
+    try { syncInlineAvatarSettingsToUI(); } catch (err) { console.error('[Whisper] ICA settings sync failed:', err); }
+    try { bindInlineAvatarUIEvents(); } catch (err) { console.error('[Whisper] ICA settings binding failed:', err); }
+    return true;
+}
+
+function scheduleWkwSettingsRetry(attempt = 1) {
+    if (__wkwSettingsRetryTimer || attempt > 3) return;
+    __wkwSettingsRetryTimer = setTimeout(async () => {
+        __wkwSettingsRetryTimer = null;
+        if (!__wkwBooted) return;
+        if (document.getElementById('wkw-settings')) {
+            bindWkwSettingsUiIfPresent();
+            return;
+        }
+        if (await renderWkwSettingsPanel()) {
+            bindWkwSettingsUiIfPresent();
+        } else {
+            scheduleWkwSettingsRetry(attempt + 1);
+        }
+    }, 1000);
+}
+
+async function bootExtension() {
+    if (__wkwBooted) return;
+
+    // Hydration is mandatory for normal operation, but a malformed chat/settings
+    // object must not prevent the settings panel from rendering.
+    try { hydrateWkwSettings(); } catch (err) { console.error('[Whisper] WKW settings hydration failed:', err); }
+    try { hydrateInlineAvatarSettings(); } catch (err) { console.error('[Whisper] ICA settings hydration failed:', err); }
+    try { getWkwChatData(); } catch (err) { console.error('[Whisper] WKW chat data hydration failed:', err); }
+
+    // Settings template rendering is recoverable and retried without
+    // re-running WKW/ICA initialization.
+    if (await renderWkwSettingsPanel()) {
+        bindWkwSettingsUiIfPresent();
+    } else {
+        scheduleWkwSettingsRetry(1);
     }
 
-    // Only sync settings UI and bind events if the settings panel is in the DOM.
-    if (document.getElementById('wkw-settings')) {
-        syncWkwSettingsToUI();
-        bindWkwSettingsUIEvents();
-        syncInlineAvatarSettingsToUI();
-        bindInlineAvatarUIEvents();
-    }
-
-    registerWkwEvents();
-    initIcaOnBoot();
-    injectWkwPrompt();
-    setWkwStatus('Idle');
+    try { applyIcaAvatarSizeToDom(getInlineAvatarSettings().avatarSize); } catch (err) { console.error('[Whisper] ICA size apply failed:', err); }
+    try { registerWkwEvents(); } catch (err) { console.error('[Whisper] WKW event registration failed:', err); }
+    try { initIcaOnBoot(); } catch (err) { console.error('[Whisper] ICA initialization failed:', err); }
+    try { refreshWkwEntryList(); } catch (err) { console.error('[Whisper] WKW entry list render failed:', err); }
+    try { injectWkwPrompt(); } catch (err) { console.error('[Whisper] WKW prompt injection failed:', err); }
+    try { setWkwStatus('Idle'); } catch (err) { console.error('[Whisper] WKW status update failed:', err); }
 
     __wkwBooted = true;
 }
@@ -2891,7 +3133,7 @@ function initIcaOnBoot() {
             const ctx = getActiveContext(), key = `${ctx.chatId || ''}:${ctx.characterId || ctx.name2 || ''}`;
             if (key && icaRuntime.lastAutoScannedKey !== key) {
                 icaRuntime.lastAutoScannedKey = key;
-                scanActivePngCard({ auto: true }).catch(err => /* ignore */);
+                scanActivePngCard({ auto: true }).catch(() => { /* ignore */ });
             }
         }
     } else {
@@ -2906,11 +3148,13 @@ export async function onDisable() {
         return;
     }
     __wkwBooted = false;
-    __wkwEventsRegistered = false;
     runtime.chatEpoch++;
+    runtime.scanRunId++;
     runtime.stopRequested = true;
     runtime.busy = false;
     runtime.pendingScan = false;
+    if (runtime.scanTimer) { clearTimeout(runtime.scanTimer); runtime.scanTimer = null; }
+    if (__wkwSettingsRetryTimer) { clearTimeout(__wkwSettingsRetryTimer); __wkwSettingsRetryTimer = null; }
     abortWkwRequest();
     invalidateWkwPromptCache();
     invalidateIcaMatcherCache();
@@ -2920,6 +3164,7 @@ export async function onDisable() {
     clearWkwInjectedPrompt();
     unregisterInlineAvatarEvents();
     unregisterWkwEvents();
+    __wkwEventsRegistered = false;
     clearAllIcaDecorations();
     revokeAllIcaObjectUrls();
     icaRuntime.pendingZipAssets = [];

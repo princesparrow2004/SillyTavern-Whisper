@@ -202,6 +202,8 @@
 
 .wkw-ica-avatar {
     display: inline-block;
+    width: var(--wkw-ica-avatar-size, 36px);
+    height: var(--wkw-ica-avatar-size, 36px);
     object-fit: cover;
     vertical-align: middle;
     border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.25));
