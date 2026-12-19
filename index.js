@@ -2830,6 +2830,64 @@ async function inspectLocalPngFile(file) {
     }
 }
 
+function parseIcaPackageManifestAssets(entries) {
+    const normalizePath = value => {
+        const raw = String(value || '').replace(/\\/g, '/').trim();
+        if (!raw || raw.startsWith('/') || /^[a-z]:/i.test(raw)) return '';
+        const parts = raw.split('/').filter(part => part && part !== '.');
+        if (parts.some(part => part === '..')) return '';
+        return parts.join('/').toLowerCase();
+    };
+    const byPath = new Map();
+    for (const entry of entries || []) {
+        const key = normalizePath(entry?.name);
+        if (key && entry?.data instanceof Uint8Array) byPath.set(key, entry);
+    }
+    const manifestEntry = byPath.get('ica/manifest.json');
+    if (!manifestEntry) return null;
+    let manifest;
+    try {
+        manifest = JSON.parse(new TextDecoder('utf-8').decode(manifestEntry.data));
+    } catch {
+        throw new Error('ICA package manifest is not valid JSON.');
+    }
+    if (manifest?.format !== 'nexus-memory-ica-package' || Number(manifest.formatVersion) !== 2 || !Array.isArray(manifest.assets)) {
+        throw new Error('Unsupported ICA package manifest. Expected Scenario Importer ICA package format v2.');
+    }
+    const records = [];
+    let skipped = 0;
+    for (const asset of manifest.assets) {
+        const type = String(asset?.assetType || '').toLowerCase();
+        if (type !== 'character_avatar' && type !== 'intimacy_portrait') { skipped++; continue; }
+        const key = normalizePath(asset?.path);
+        const entry = key ? byPath.get(key) : null;
+        if (!entry) { skipped++; continue; }
+        const filename = String(entry.name).replace(/\\/g, '/').split('/').pop() || '';
+        const ext = (filename.match(/\\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
+        if (!ICA_SUPPORTED_IMAGE_EXTS.has(ext)) { skipped++; continue; }
+        let characterName = String(asset.characterName || '').trim();
+        if (!characterName) {
+            characterName = String(asset.label || '').trim();
+            const category = String(asset.category || '').trim();
+            const categoryPrefix = category ? '[' + category + ']' : '';
+            if (categoryPrefix && characterName.toLowerCase().startsWith(categoryPrefix.toLowerCase())) {
+                characterName = characterName.slice(categoryPrefix.length).trim();
+            }
+            characterName = characterName.replace(/^(?:intimacy|intimate|alternate|alt)[ _:-]+/i, '').trim();
+        }
+        if (!characterName) { skipped++; continue; }
+        records.push({
+            rawPath: entry.name, filename, ext, bytes: entry.data,
+            validImage: true, normalizedName: normalizeCharacterMatchKey(characterName),
+            displayName: characterName, variant: type === 'intimacy_portrait' ? 'alt' : 'default',
+            variantTag: type === 'intimacy_portrait' ? 'intimacy' : '',
+            isNumberedDuplicate: false, duplicateIndex: null,
+            suggestedName: characterName, manifestAssetId: String(asset.id || ''),
+        });
+    }
+    return { records, skipped, manifest };
+}
+
 async function importZipAssetPack(file) {
     if (!file) return;
     try {
@@ -2837,11 +2895,14 @@ async function importZipAssetPack(file) {
         clearPendingZipTray();
         const entries = await readZipArchiveEntries(await file.arrayBuffer());
         const candidates = getAllKnownCharacterCandidates();
+        const packageAssets = parseIcaPackageManifestAssets(entries);
         const parsedAll = entries.map(e => ({ ...parseZipAssetFilename(e.name), bytes: e.data }));
         const skippedNonCharacter = parsedAll.filter(p => isNonCharacterZipAssetPath(p.rawPath)).length;
-        const parsedEntries = parsedAll.filter(p => p.validImage && !isNonCharacterZipAssetPath(p.rawPath));
+        const parsedEntries = packageAssets
+            ? packageAssets.records
+            : parsedAll.filter(p => p.validImage && !isNonCharacterZipAssetPath(p.rawPath));
         if (!parsedEntries.length) {
-            const skipNote = skippedNonCharacter ? ` (${skippedNonCharacter} non-character file(s) skipped)` : '';
+            const skipNote = packageAssets ? ` (${packageAssets.skipped} package asset(s) skipped)` : (skippedNonCharacter ? ` (${skippedNonCharacter} non-character file(s) skipped)` : '');
             setIcaStatus(`ZIP "${file.name}" contained no supported character images (.webp, .png, .jpg, .jpeg)${skipNote}.`, true);
             return;
         }
@@ -2853,7 +2914,9 @@ async function importZipAssetPack(file) {
                 addPendingZipAsset({ filename: item.filename, ext: item.ext, bytes: item.bytes, variant: item.variant, suggestedName: item.displayName, reason: `Ignored numbered duplicate (_${item.duplicateIndex})` });
                 continue;
             }
-            let mapping = mapZipAssetToCharacter(item, candidates);
+            let mapping = packageAssets
+                ? { matched: true, reason: 'manifest', characterName: item.suggestedName, variant: item.variant }
+                : mapZipAssetToCharacter(item, candidates);
             if (!mapping.matched && mapping.reason === 'unmatched' && isAutoCreatableCharacterPortrait(item)) {
                 const created = upsertIcaCharacter(item.displayName);
                 if (created) {
@@ -2890,7 +2953,8 @@ async function importZipAssetPack(file) {
         renderInlineAvatarManagerUI();
         renderIcaZipTrayUI();
         if (getInlineAvatarSettings().enabled) reprocessAllRenderedMessages({ force: true });
-        setIcaStatus(`ZIP "${file.name}": ${autoMapped} auto-mapped${autoCreated ? ` (${autoCreated} new character(s) created)` : ''}, ${ignoredDuplicates} numbered duplicate(s) ignored (available below), ${unassigned} unassigned, ${conflicts} existing preserved${skippedNonCharacter ? `, ${skippedNonCharacter} non-character file(s) skipped` : ''}${uploadErrors ? `, ${uploadErrors} upload error(s)` : ''}.`, uploadErrors > 0 && autoMapped === 0);
+        const skippedNote = packageAssets ? `, ${packageAssets.skipped} non-character/invalid package asset(s) skipped` : (skippedNonCharacter ? `, ${skippedNonCharacter} non-character file(s) skipped` : '');
+        setIcaStatus(`ZIP "${file.name}"${packageAssets ? ' (Scenario Importer v2 ICA package)' : ''}: ${autoMapped} auto-mapped${autoCreated ? ` (${autoCreated} new character(s) created)` : ''}, ${ignoredDuplicates} numbered duplicate(s) ignored (available below), ${unassigned} unassigned, ${conflicts} existing preserved${skippedNote}${uploadErrors ? `, ${uploadErrors} upload error(s)` : ''}.`, uploadErrors > 0 && autoMapped === 0);
     } catch (err) {
         setIcaStatus(`ZIP import failed: ${err?.message || err}`, true);
     }
