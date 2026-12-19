@@ -1,4 +1,4 @@
-import { eventSource, event_types, chat, chat_metadata, saveChatConditional, saveSettingsDebounced, setExtensionPrompt, extension_prompt_types } from '../../../../script.js';
+import { eventSource, event_types, chat, chat_metadata, saveSettingsDebounced, setExtensionPrompt, extension_prompt_types } from '../../../../script.js';
 import { extension_settings, getContext, renderExtensionTemplateAsync } from '../../../extensions.js';
 import { loadWorldInfo, saveWorldInfo, createNewWorldInfo, world_names } from '../../../world-info.js';
 
@@ -188,9 +188,11 @@ async function saveActiveChatMetadata() {
     const ctx = getActiveContext();
     if (typeof ctx.saveMetadata === 'function') {
         return await ctx.saveMetadata();
-    } else {
-        return await saveChatConditional();
     }
+    if (typeof ctx.saveChatConditional === 'function') {
+        return await ctx.saveChatConditional();
+    }
+    throw new Error('[Whisper] Chat save function is unavailable in the active SillyTavern context.');
 }
 
 function saveActiveSettings() {
