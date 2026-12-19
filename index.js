@@ -899,18 +899,18 @@ async function runWkwExtraction({ manual = false } = {}) {
                 knownBy = sep.knownBy;
                 unknownTo = sep.unknownTo;
 
-                // Jaccard dedup against staged + existing
-                const isDup = [...stagedItems, ...mem.items].some(existing => {
-                    if (Boolean(existing.manualEdited)) return false;
-                    return jaccardSim(fact, existing.fact || '') >= 0.8;
-                });
-                if (isDup) continue;
-
+                // Keep observations staged so repeated facts can update who knows them
+                // and accumulate source evidence during the transactional commit.
                 newItems.push({
                     id: uid('wkw_item'),
                     fact,
                     knownBy,
                     unknownTo,
+                    status: 'active',
+                    evidence: {
+                        sourceMsgRefs: getWkwSourceRefsForItem(it, batch, activeChat),
+                        sourceText: fact,
+                    },
                     manualEdited: false,
                 });
             }
@@ -937,11 +937,28 @@ async function runWkwExtraction({ manual = false } = {}) {
         const nextItems = [...live.items];
         let committed = 0;
         for (const item of stagedItems) {
-            const isDup = nextItems.some(existing => {
+            const match = nextItems.find(existing => {
                 if (Boolean(existing.manualEdited)) return false;
                 return jaccardSim(item.fact, existing.fact || '') >= 0.8;
             });
-            if (isDup) continue;
+            if (match) {
+                const sep = separateKnownUnknown(
+                    [...(match.knownBy || []), ...(item.knownBy || [])],
+                    [...(match.unknownTo || []), ...(item.unknownTo || [])],
+                );
+                match.knownBy = sep.knownBy;
+                match.unknownTo = sep.unknownTo;
+                const oldRefs = Array.isArray(match.evidence?.sourceMsgRefs) ? match.evidence.sourceMsgRefs : [];
+                const newRefs = Array.isArray(item.evidence?.sourceMsgRefs) ? item.evidence.sourceMsgRefs : [];
+                if (newRefs.length) {
+                    match.evidence = {
+                        ...(match.evidence || {}),
+                        ...(item.evidence || {}),
+                        sourceMsgRefs: [...new Map([...oldRefs, ...newRefs].filter(ref => ref?.key).map(ref => [ref.key, ref])).values()],
+                    };
+                }
+                continue;
+            }
             nextItems.push(item);
             committed++;
         }
