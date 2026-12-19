@@ -1982,6 +1982,44 @@ function applyIcaAvatarSizeToDom(size) {
     return px;
 }
 let icaAvatarSizeMigrationLogged = false;
+function pruneIcaSecondaryCharacterDuplicates(characters) {
+    if (!isPlainObj(characters)) return false;
+    let pruned = 0;
+    const stripSecondaryPrefix = value => String(value || '').normalize('NFKC').trim()
+        .replace(/^(?:(?:intimacy|alternate|secondary|alt)[ _-]+)+/i, '')
+        .replace(/\s+/g, ' ').trim();
+    const normalizeIcaName = value => stripSecondaryPrefix(value).toLocaleLowerCase()
+        .replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const safeAliases = values => [...new Set((Array.isArray(values) ? values : String(values || '').split(/[,;]/))
+        .map(value => String(value || '').trim())
+        .filter(value => value && !/^(?:(?:intimacy|intimate|alternate|secondary|alt)(?:[ _-]+|$))/i.test(value)))];
+    for (const [duplicateId, duplicate] of Object.entries({ ...characters })) {
+        if (!isPlainObj(duplicate)) continue;
+        const cleanName = stripSecondaryPrefix(duplicate.name);
+        if (!cleanName || cleanName === String(duplicate.name || '').trim()) continue;
+        const target = Object.entries(characters).find(([id, entry]) => id !== duplicateId
+            && normalizeIcaName(entry?.name) === normalizeIcaName(cleanName));
+        if (target) {
+            const base = target[1];
+            const secondary = duplicate.altAvatar?.url ? duplicate.altAvatar : duplicate.defaultAvatar?.url ? duplicate.defaultAvatar : null;
+            if (secondary && !base.altAvatar?.url) base.altAvatar = deepClone(secondary);
+            base.aliases = safeAliases([...(Array.isArray(base.aliases) ? base.aliases : String(base.aliases || '').split(/[,;]/)),
+                ...(Array.isArray(duplicate.aliases) ? duplicate.aliases : String(duplicate.aliases || '').split(/[,;]/))])
+                .filter(value => normalizeIcaName(value) !== normalizeIcaName(duplicate.name)).join(', ');
+            delete characters[duplicateId];
+        } else {
+            duplicate.name = cleanName;
+            duplicate.aliases = safeAliases(duplicate.aliases).join(', ');
+            if (duplicate.defaultAvatar?.url && !duplicate.altAvatar?.url) {
+                duplicate.altAvatar = deepClone(duplicate.defaultAvatar);
+                duplicate.defaultAvatar = null;
+            }
+        }
+        pruned++;
+    }
+    return pruned > 0;
+}
+
 function hydrateInlineAvatarSettings() {
     const extSettings = getActiveExtensionSettings();
     const existing = extSettings[ICA_MODULE_NAME];
@@ -2000,13 +2038,20 @@ function hydrateInlineAvatarSettings() {
     }
     merged.avatarSize = clampIcaAvatarSize(merged.avatarSize);
     if (typeof merged.avatarSizeUserSet !== 'boolean') merged.avatarSizeUserSet = false;
+    pruneIcaSecondaryCharacterDuplicates(merged.characters);
     extSettings[ICA_MODULE_NAME] = merged;
     writeIcaLocalBackup(merged);
     return merged;
 }
 function getInlineAvatarSettings() {
     const extSettings = getActiveExtensionSettings();
-    return isPlainObj(extSettings[ICA_MODULE_NAME]) ? extSettings[ICA_MODULE_NAME] : hydrateInlineAvatarSettings();
+    const settings = isPlainObj(extSettings[ICA_MODULE_NAME]) ? extSettings[ICA_MODULE_NAME] : hydrateInlineAvatarSettings();
+    if (pruneIcaSecondaryCharacterDuplicates(settings.characters)) {
+        extSettings[ICA_MODULE_NAME] = settings;
+        writeIcaLocalBackup(settings);
+        saveActiveSettings();
+    }
+    return settings;
 }
 function persistInlineAvatarSettings(showMsg = false) {
     const s = getInlineAvatarSettings();
@@ -3051,7 +3096,17 @@ function registerInlineAvatarEvents() {
         const scope = s.messageScope || 'both';
         if (!force && ((scope === 'ai' && expectedIsUser) || (scope === 'user' && !expectedIsUser))) return;
         const mesEl = findMessageElementByEventArg(arg);
-        if (mesEl) decorateMessageElement(mesEl, null, s, null, force);
+        if (force) {
+            // Refresh the scene context on forced updates (message edits/updates) so
+            // recent-message info (combinedRecent) is never stale. The matcher cache
+            // is intentionally left intact: unchanged matchers are served from cache
+            // and only recompiled when the scene/config signature actually changes.
+            icaRuntime.sceneCtxCache = null;
+            icaRuntime.sceneCtxKey = '';
+        }
+        const sceneCtx = getIcaSceneContextCached();
+        const compiled = getCompiledAvatarMatchersCached(s, sceneCtx);
+        if (mesEl) decorateMessageElement(mesEl, compiled, s, sceneCtx, force);
         else scheduleIcaReprocess({ force });
     };
     const onChatChanged = () => {
@@ -3062,12 +3117,12 @@ function registerInlineAvatarEvents() {
         if (!s.enabled) return;
         syncCharactersFromCurrentChat();
         renderInlineAvatarManagerUI();
-        scheduleIcaTimer(() => { if (getInlineAvatarSettings().enabled) reprocessAllRenderedMessages({ force: true }); }, 100);
+        scheduleIcaTimer(() => { if (getInlineAvatarSettings().enabled) scheduleIcaReprocess({ force: true }); }, 100);
         if (s.autoScanPngCard) {
             const ctx = getActiveContext(), key = `${ctx.chatId || ''}:${ctx.characterId || ctx.name2 || ''}`;
             if (key && icaRuntime.lastAutoScannedKey !== key) {
                 icaRuntime.lastAutoScannedKey = key;
-                scanActivePngCard({ auto: true }).catch(() => { /* ignore */ });
+                scanActivePngCard({ auto: true }).catch(err => console.warn('[Whisper] Auto PNG scan error:', err?.message));
             }
         }
     };
@@ -3077,9 +3132,7 @@ function registerInlineAvatarEvents() {
         [evTypes.MESSAGE_UPDATED, arg => processRendered(arg, false, true)],
         [evTypes.CHAT_CHANGED, onChatChanged],
     ].filter(([evName]) => Boolean(evName));
-    for (const [evName, fn] of icaRuntime.handlers) {
-        try { evSource.on(evName, fn); } catch { /* ignore */ }
-    }
+    for (const [evName, fn] of icaRuntime.handlers) evSource.on(evName, fn);
     icaRuntime.eventsRegistered = true;
 }
 function unregisterInlineAvatarEvents() {
