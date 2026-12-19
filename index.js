@@ -1563,7 +1563,7 @@ async function runWkwFullChatScan({ manual = false } = {}) {
                     // Shrink the batch for the retry: re-slice from this batch onward.
                     const smaller = Math.max(1, Math.floor(batchSize / 2));
                     batchSize = smaller;
-                    const remaining = candidates.filter(candidate => candidate.idx >= curStart);
+                    const remaining = candidates.filter(candidate => candidate.idx >= startMsg);
                     const rebuilt = [];
                     for (let i = 0; i < remaining.length; i += batchSize) {
                         rebuilt.push(remaining.slice(i, i + batchSize));
