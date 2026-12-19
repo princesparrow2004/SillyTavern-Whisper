@@ -1432,6 +1432,12 @@ async function commitWkwItemsIncrementally(stagedItems, mem, cursorIdx = mem.las
     for (const item of stagedItems) {
         const match = nextItems.find(existing => !Boolean(existing.manualEdited) && jaccardSim(item.fact, existing.fact || '') >= 0.8);
         if (match) {
+            const sep = separateKnownUnknown(
+                [...(match.knownBy || []), ...(item.knownBy || [])],
+                [...(match.unknownTo || []), ...(item.unknownTo || [])],
+            );
+            match.knownBy = sep.knownBy;
+            match.unknownTo = sep.unknownTo;
             const oldRefs = Array.isArray(match.evidence?.sourceMsgRefs) ? match.evidence.sourceMsgRefs : [];
             const newRefs = Array.isArray(item.evidence?.sourceMsgRefs) ? item.evidence.sourceMsgRefs : [];
             if (newRefs.length) match.evidence = { ...(match.evidence || {}), ...(item.evidence || {}), sourceMsgRefs: [...new Map([...oldRefs, ...newRefs].filter(ref => ref?.key).map(ref => [ref.key, ref])).values()] };
