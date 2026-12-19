@@ -2863,7 +2863,7 @@ function parseIcaPackageManifestAssets(entries) {
         const entry = key ? byPath.get(key) : null;
         if (!entry) { skipped++; continue; }
         const filename = String(entry.name).replace(/\\/g, '/').split('/').pop() || '';
-        const ext = (filename.match(/\\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
+        const ext = (filename.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
         if (!ICA_SUPPORTED_IMAGE_EXTS.has(ext)) { skipped++; continue; }
         let characterName = String(asset.characterName || '').trim();
         if (!characterName) {
