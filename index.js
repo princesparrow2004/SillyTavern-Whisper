@@ -1909,58 +1909,30 @@ function registerWkwEvents() {
 
 async function reconcileWkwOnMessageChange() {
     const mem = getWkwChatData();
+    if (mem.lastProcessedMsgIdx < 0) return;
     const activeChat = getActiveChat();
-    const currentByKey = new Map();
-    for (let idx = 0; idx < activeChat.length; idx++) {
-        const ref = buildWkwSourceRef(activeChat[idx], idx);
-        if (ref) currentByKey.set(ref.key, ref);
+    const len = activeChat.length;
+    const currentHash = computeWkwTailHash(mem.lastProcessedMsgIdx);
+    const noChange = mem.lastProcessedMsgIdx < len && mem.lastProcessedMsgHash && currentHash === mem.lastProcessedMsgHash;
+    if (noChange) {
+        injectWkwPrompt();
+        return;
     }
-    let changed = false;
-    let earliestStaleIdx = Infinity;
-    const nextItems = [];
-    for (const item of mem.items) {
-        const refs = Array.isArray(item?.evidence?.sourceMsgRefs) ? item.evidence.sourceMsgRefs : null;
-        // Preserve legacy/manual entries whose source messages cannot be identified safely.
-        if (!refs || !refs.length || item.manualEdited) { nextItems.push(item); continue; }
-        const kept = [];
-        for (const oldRef of refs) {
-            const current = currentByKey.get(oldRef?.key);
-            if (current) kept.push(current);
-            else {
-                changed = true;
-                const oldIdx = Number(oldRef?.sourceMsgIdx);
-                if (Number.isFinite(oldIdx) && oldIdx >= 0) earliestStaleIdx = Math.min(earliestStaleIdx, oldIdx);
-            }
-        }
-        if (!kept.length) { changed = true; continue; }
-        if (kept.length !== refs.length) item.evidence = { ...(item.evidence || {}), sourceMsgRefs: kept, sourceMsgIdx: kept[0].sourceMsgIdx };
-        else item.evidence = { ...(item.evidence || {}), sourceMsgRefs: kept };
-        nextItems.push(item);
-    }
-    const oldCursor = Number(mem.lastProcessedMsgIdx);
-    // A chat mutation can shift indices even when it did not support a WKW fact.
-    // If we cannot pinpoint a stale source, rewind fully rather than skip messages.
-    let nextCursor = -1;
-    if (Number.isFinite(earliestStaleIdx)) {
-        nextCursor = Math.min(Number.isFinite(oldCursor) ? oldCursor : -1, earliestStaleIdx - 1);
-    }
-    const nextHash = nextCursor >= 0 ? computeWkwTailHash(nextCursor) : 'empty';
-    if (nextCursor !== mem.lastProcessedMsgIdx || nextHash !== mem.lastProcessedMsgHash || nextItems.length !== mem.items.length) changed = true;
-    if (changed) {
-        const previous = deepClone(mem);
-        mem.items = nextItems;
-        mem.lastProcessedMsgIdx = nextCursor;
-        mem.lastProcessedMsgHash = nextHash;
-        try { await saveWkwChatData(); }
-        catch (err) { Object.assign(mem, previous); throw err; }
-        refreshWkwEntryList();
-        setWkwStatus('WKW reconciled with the current chat. Unsupported automatic entries removed; surviving evidence retained.', false);
-    } else setWkwStatus('Chat changed; no source-backed WKW entries required removal.', false);
+    // Tail changed; preserve existing entries, require rescan. Do not destructively guess.
+    setWkwStatus('History changed since last scan. Existing knowledge preserved; run "Scan Now" to re-extract.', false);
     injectWkwPrompt();
 }
 
-async function reconcileWkwOnSwipe() {
-    await reconcileWkwOnMessageChange();
+async function reconcileWkwOnSwipe(swipedIdx) {
+    const mem = getWkwChatData();
+    const rawIdx = (swipedIdx && typeof swipedIdx === 'object') ? (swipedIdx.messageId ?? swipedIdx.id ?? swipedIdx.mesid) : swipedIdx;
+    const idx = Number(rawIdx);
+    if (!Number.isFinite(idx) || idx < 0 || idx > mem.lastProcessedMsgIdx) {
+        injectWkwPrompt();
+        return;
+    }
+    setWkwStatus('Message swiped; existing knowledge preserved; run "Scan Now" to re-extract.', false);
+    injectWkwPrompt();
 }
 
 function unregisterWkwEvents() {
