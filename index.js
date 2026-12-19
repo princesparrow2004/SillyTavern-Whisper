@@ -1808,7 +1808,7 @@ async function runWkwFullChatScan({ manual = false } = {}) {
             runtime.busy = false;
             runtime.activeAbortController = null;
             runtime._visibilityHidden = false;
-            setWkwStatus('Idle');
+            // Preserve the final scan summary/error for the user.
         }
     }
 }
