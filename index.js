@@ -630,11 +630,25 @@ function abortWkwRequest() {
 
 const EPISTEMIC_PREFIX = '[EPISTEMIC RULE: Characters may ONLY act on facts listed under Known By for them. Never leak facts to characters in Unknown To.]';
 
+function invalidateWkwScanForChatMutation() {
+    if (runtime.scanTimer) { clearTimeout(runtime.scanTimer); runtime.scanTimer = null; }
+    abortWkwRequest();
+    runtime.chatEpoch++;
+    runtime.scanRunId++;
+    runtime.busy = false;
+    runtime.pendingScan = false;
+    runtime.activeAbortController = null;
+}
+
 function buildWkwExtractionPrompt(transcript, presentChars, allChars, existingItems) {
     const oneLine = value => String(value ?? '').replace(/\s+/g, ' ').trim();
-    const existingSummary = existingItems && existingItems.length
+    const MAX_EXISTING_CONTEXT_CHARS = 12000;
+    const existingText = existingItems && existingItems.length
         ? existingItems.map(e => `- Fact: ${oneLine(e.fact)} | Known By: ${oneLine((e.knownBy || []).join(', ')) || 'None'} | Unknown To: ${oneLine((e.unknownTo || []).join(', ')) || 'None'}`).join('\n')
         : '(none yet)';
+    const existingSummary = existingText.length > MAX_EXISTING_CONTEXT_CHARS
+        ? existingText.slice(0, MAX_EXISTING_CONTEXT_CHARS) + '\n[Existing knowledge context truncated to a bounded window.]'
+        : existingText;
     const presentList = presentChars.length ? presentChars.join(', ') : '(none detected)';
     const allList = allChars.length ? allChars.join(', ') : '(none known)';
     return [
@@ -656,11 +670,11 @@ function buildWkwExtractionPrompt(transcript, presentChars, allChars, existingIt
         'Transcript:',
         transcript,
         '',
-        'For every extracted item, include sourceMsgIdx: an array of exact 1-based transcript message numbers [#...] that directly support the fact. Never cite unrelated messages.',
+        'For EVERY item, include sourceMsgIdx: an array of the exact 1-based transcript message numbers (the numbers inside [#...]) that directly support this fact. Never cite a message that does not support it. Do not omit sourceMsgIdx.',
         'Return strict JSON ONLY:',
         JSON.stringify({
             items: [
-                { fact: 'Short one-line fact or secret', knownBy: ['CharA'], unknownTo: ['CharB'] }
+                { fact: 'Short one-line fact or secret', knownBy: ['CharA'], unknownTo: ['CharB'], sourceMsgIdx: [1] }
             ]
         }, null, 2),
         '',
@@ -729,26 +743,26 @@ function getWkwPresentChars(lookbackWindow, upToIdx = null) {
     const start = Math.max(0, maxIdx - lookback + 1);
     const allChars = getKnownChatCharacters(ctx);
     const presence = {};
+    const physicalAction = /\b(?:walk(?:s|ed|ing)?|run(?:s|ning)?|stand(?:s|ing)?|sit(?:s|ting)?|enter(?:s|ed|ing)?|leave(?:s|ing)?|arrive(?:s|d)?|approach(?:es|ed|ing)?|attack(?:s|ed|ing)?|throw(?:s|n|ing)?|grab(?:s|bed|bing)?|touch(?:es|ed|ing)?|hold(?:s|ing)?|speak(?:s|ing)?|say(?:s|ing)?|shout(?:s|ing)?|look(?:s|ing)?|turn(?:s|ing)?|smile(?:s|d)?|frown(?:s|ed)?|nod(?:s|ding)?|fall(?:s|en|ing)?)\b/i;
     for (let i = start; i <= maxIdx; i++) {
         const m = msgs[i];
         if (!m) continue;
         const speaker = String(m.name || '').trim();
         if (speaker && allChars.includes(speaker)) presence[normalizeName(speaker)] = i;
         const text = String(m.mes || '');
-        if (text.trim()) {
-            const lower = text.toLowerCase();
-            for (const c of allChars) {
-                if (c && textContainsTerm(lower, normalizeName(c))) presence[normalizeName(c)] = i;
-            }
+        if (!text.trim()) continue;
+        const lower = text.toLowerCase();
+        for (const character of allChars) {
+            const name = normalizeName(character);
+            if (!name || !textContainsTerm(lower, name)) continue;
+            const mentionAt = lower.indexOf(name);
+            const context = lower.slice(Math.max(0, mentionAt - 80), Math.min(lower.length, mentionAt + name.length + 120));
+            if (physicalAction.test(context)) presence[name] = i;
         }
     }
-    const presentChars = allChars.filter(c => presence[normalizeName(c)] !== undefined);
+    const presentChars = allChars.filter(character => presence[normalizeName(character)] !== undefined);
     return { presentChars, allChars, maxIdx };
 }
-
-// ============================================================================
-// WKW Extraction Core (Transactional)
-// ============================================================================
 
 async function runWkwExtraction({ manual = false } = {}) {
     if (runtime.busy) {
@@ -1849,16 +1863,19 @@ function registerWkwEvents() {
     }
     if (evTypes.MESSAGE_DELETED) {
         wkwHandlers.push([evTypes.MESSAGE_DELETED, async () => {
+            invalidateWkwScanForChatMutation();
             try { await reconcileWkwOnMessageChange(); } catch (err) { setWkwStatus(`Delete reconciliation error: ${err?.message || err}`, true); }
         }]);
     }
     if (evTypes.MESSAGE_SWIPED) {
         wkwHandlers.push([evTypes.MESSAGE_SWIPED, async (idx) => {
+            invalidateWkwScanForChatMutation();
             try { await reconcileWkwOnSwipe(idx); } catch (err) { setWkwStatus(`Swipe reconciliation error: ${err?.message || err}`, true); }
         }]);
     }
     if (evTypes.MESSAGE_UPDATED) {
         wkwHandlers.push([evTypes.MESSAGE_UPDATED, async () => {
+            invalidateWkwScanForChatMutation();
             try { await reconcileWkwOnMessageChange(); } catch (err) { setWkwStatus(`Update reconciliation error: ${err?.message || err}`, true); }
         }]);
     }
@@ -3040,7 +3057,7 @@ function invalidateIcaMatcherCache() {
 function computeIcaConfigSig(icaSettings) {
     return hashString(JSON.stringify({
         e: icaSettings.enabled, f: icaSettings.displayFrequency, s: icaSettings.messageScope,
-        v: icaSettings.variantMode, sh: icaSettings.badgeShape, k: icaSettings.intimacyKeywords,
+        v: icaSettings.variantMode, sz: icaSettings.avatarSize, sh: icaSettings.badgeShape, k: icaSettings.intimacyKeywords,
         c: Object.values(icaSettings.characters || {}).map(c => [c.id, c.name, c.aliases, c.matchMode, c.action, c.variantKeywords, c.defaultAvatar?.url || '', c.altAvatar?.url || '']),
     }));
 }
